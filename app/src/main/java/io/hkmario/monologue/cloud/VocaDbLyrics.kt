@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  */
 class VocaDbLyrics {
     // VocaDB answers a fuzzy search slowly (several seconds), so it gets longer than the other sources.
-    private val client=OkHttpClient.Builder().callTimeout(15,TimeUnit.SECONDS).build()
+    private val client=httpClient().callTimeout(15,TimeUnit.SECONDS).build()
     private val userAgent="Monologue/${BuildConfig.VERSION_NAME} ( https://github.com/HKmario852/monologue )"
 
     private fun search(title: String,exact: Boolean): List<Pair<LyricsCandidate,JSONObject>> {

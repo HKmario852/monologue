@@ -40,7 +40,7 @@ class DriveClient(private val context: Context, private val dao: MusicDao) {
     @Volatile private var token: String? = null
     private var expiresAt=0L
     private val mutex=Mutex()
-    private val plain=OkHttpClient.Builder().connectTimeout(20,java.util.concurrent.TimeUnit.SECONDS).readTimeout(60,java.util.concurrent.TimeUnit.SECONDS).build()
+    private val plain=httpClient().connectTimeout(20,java.util.concurrent.TimeUnit.SECONDS).readTimeout(60,java.util.concurrent.TimeUnit.SECONDS).build()
     val streamingClient = plain.newBuilder().addInterceptor { chain ->
         val request=chain.request()
         if(request.url.host=="www.googleapis.com" && request.url.encodedPath.startsWith("/drive/v3/files/")) {

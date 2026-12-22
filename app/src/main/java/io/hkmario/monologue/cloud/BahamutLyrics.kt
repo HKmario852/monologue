@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * translator's Chinese translation paired line by line when the post lays it out that way.
  */
 class BahamutLyrics(private val romaji: RomajiGenerator) {
-    private val client=OkHttpClient.Builder().callTimeout(8,TimeUnit.SECONDS).build()
+    private val client=httpClient().callTimeout(8,TimeUnit.SECONDS).build()
     private fun page(url: HttpUrl): Document = client.newCall(Request.Builder().url(url)
         .header("User-Agent","Mozilla/5.0 (Linux; Android) Monologue").header("Accept-Language","zh-TW,zh;q=0.9,ja;q=0.8").build()).execute().use { r ->
         if(!r.isSuccessful) throw HttpFailure(r.code)

@@ -45,7 +45,7 @@ class OnlineRepository(private val settings: SettingsRepository,val spotify: Spo
         if(songs.isNotEmpty()) browseCache.edit().putString(category.id,JSONObject().put("time",System.currentTimeMillis()).put("songs",JSONArray().apply { songs.forEach { put(it.json()) } }).toString()).apply()
         songs
     }
-    val http=OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(35,TimeUnit.SECONDS).build()
+    val http=httpClient().connectTimeout(20,TimeUnit.SECONDS).readTimeout(35,TimeUnit.SECONDS).build()
     private val mbLock=Any();private var mbLast=0L
     private val resolved=java.util.concurrent.ConcurrentHashMap<String,Pair<Long,AudioChoice>>()
     val builtIns=persistentListOf(

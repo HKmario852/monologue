@@ -46,7 +46,7 @@ fun parseThbLyrics(wikitext: String): ThbLyrics? {
  * one of the artists (or the album).
  */
 class ThbWikiLyrics {
-    private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
+    private val client = httpClient().callTimeout(10, TimeUnit.SECONDS).build()
     private val userAgent = "Monologue/${BuildConfig.VERSION_NAME} ( https://github.com/HKmario852/monologue )"
 
     private fun api(vararg params: Pair<String, String>): JSONObject {

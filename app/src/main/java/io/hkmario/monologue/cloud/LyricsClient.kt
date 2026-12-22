@@ -47,7 +47,7 @@ fun embeddedLayers(text: String): LyricLayers {
  * Every request gives up after 8 seconds so a slow service never stalls the lyrics view.
  */
 class LyricsClient(context: android.content.Context) {
-    private val client=OkHttpClient.Builder().callTimeout(8,TimeUnit.SECONDS).build()
+    private val client=httpClient().callTimeout(8,TimeUnit.SECONDS).build()
     private val userAgent="Monologue/${BuildConfig.VERSION_NAME} ( https://github.com/HKmario852/monologue )"
     /** Aliases survive restarts (empty lists too), so each artist is asked on MusicBrainz at most once. */
     private val aliasStore=context.getSharedPreferences("lyrics-aliases",android.content.Context.MODE_PRIVATE)

@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * Pages change without notice; a layout change makes a provider return nothing rather than wrong text.
  */
 abstract class WebLyricsProvider {
-    protected val client=OkHttpClient.Builder().callTimeout(8,TimeUnit.SECONDS).build()
+    protected val client=httpClient().callTimeout(8,TimeUnit.SECONDS).build()
     protected fun page(url: HttpUrl) = client.newCall(Request.Builder().url(url)
         .header("User-Agent","Mozilla/5.0 (Linux; Android) Monologue").header("Accept-Language","ja,en;q=0.8").build()).execute().use { r ->
         if(!r.isSuccessful) throw HttpFailure(r.code)

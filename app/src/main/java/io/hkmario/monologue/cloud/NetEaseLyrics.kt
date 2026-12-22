@@ -16,7 +16,7 @@ data class FoundLyrics(val original: String, val translation: String?, val romaj
  * artist to a service in mainland China. Only plain, unencrypted endpoints are used.
  */
 class NetEaseLyrics {
-    private val client=OkHttpClient.Builder().callTimeout(8,TimeUnit.SECONDS).build()
+    private val client=httpClient().callTimeout(8,TimeUnit.SECONDS).build()
     private fun get(url: HttpUrl): JSONObject = client.newCall(Request.Builder().url(url)
         .header("User-Agent","Mozilla/5.0 (Linux; Android) Monologue").header("Referer","https://music.163.com/").build()).execute().use { r ->
         if(!r.isSuccessful) throw HttpFailure(r.code)

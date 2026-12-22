@@ -35,7 +35,7 @@ fun parseKanogomaSong(html: String): KanogomaSong? {
  * Plain text, so they do not scroll with playback on their own; the translation also moves onto synced lyrics.
  */
 class KanogomaLyrics {
-    private val client = OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build()
+    private val client = httpClient().callTimeout(8, TimeUnit.SECONDS).build()
     private fun get(url: HttpUrl): String = client.newCall(Request.Builder().url(url)
         .header("User-Agent", "Mozilla/5.0 (Linux; Android) Monologue").header("Accept-Language", "zh-HK,zh-TW;q=0.9,ja;q=0.8").build()).execute().use { r ->
         if(!r.isSuccessful) throw HttpFailure(r.code)

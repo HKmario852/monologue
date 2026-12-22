@@ -16,7 +16,7 @@ import java.security.*
 import java.io.IOException
 
 class SpotifyClient(private val secrets: SecretStore) {
-    private val http=OkHttpClient();private val mutex=Mutex()
+    private val http=httpClient().build();private val mutex=Mutex()
     val configured get()=BuildConfig.SPOTIFY_CLIENT_ID.isNotBlank() && !redirect.contains(".invalid/")
     val connected get()=secrets.get("spotify-token")!=null
     private val redirect=BuildConfig.SPOTIFY_REDIRECT_URI

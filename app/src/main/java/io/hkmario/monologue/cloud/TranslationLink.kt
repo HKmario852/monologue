@@ -45,7 +45,7 @@ private fun lineText(element: Element): String {
 
 /** Reads a translation page the user pasted (https only). Pages behind a bot check (巴哈姆特's forum) cannot be read. */
 class TranslationLinks {
-    private val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
+    private val client = httpClient().callTimeout(15, TimeUnit.SECONDS).build()
     suspend fun read(link: String): BilingualLyrics = withContext(Dispatchers.IO) {
         val url = link.trim().toHttpUrlOrNull()?.takeIf { it.isHttps } ?: throw IOException("請貼上以 https:// 開頭的網址")
         val html = client.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android) Monologue").header("Accept-Language", "zh-TW,zh;q=0.9,ja;q=0.8").build()).execute().use { r ->

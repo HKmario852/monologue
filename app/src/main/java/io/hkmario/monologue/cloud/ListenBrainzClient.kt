@@ -17,7 +17,7 @@ private fun coverUrl(release: String?, image: Long?): String? =
     if(release.isNullOrBlank() || !release.matches(Regex("[0-9a-fA-F-]{36}")) || image==null || image<=0) null else "https://coverartarchive.org/release/$release/$image-250.jpg"
 
 class ListenBrainzClient(private val context: android.content.Context, private val secrets: SecretStore, private val dao: MusicDao, private val settings: SettingsRepository) {
-    private val client=OkHttpClient.Builder().callTimeout(45,java.util.concurrent.TimeUnit.SECONDS).build()
+    private val client=httpClient().callTimeout(45,java.util.concurrent.TimeUnit.SECONDS).build()
     private val gate=Mutex()
     private var nextRequestAt=0L
     private suspend fun request(path: String, token: String?, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {

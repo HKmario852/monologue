@@ -17,7 +17,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 class UpdateRepository(private val context: Context,private val settings: SettingsRepository) {
-    private val http=OkHttpClient.Builder().followRedirects(true).readTimeout(60,TimeUnit.SECONDS).build()
+    private val http=httpClient().followRedirects(true).readTimeout(60,TimeUnit.SECONDS).build()
     val state=MutableStateFlow(UpdateUiState())
     private var release: JSONObject?=null
     suspend fun restore() {
