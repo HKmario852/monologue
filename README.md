@@ -5,7 +5,7 @@
 # Monologue
 
 **A warm, vinyl-style music player for Android.**<br>
-Your own music — from your phone and Google Drive — with synced lyrics, romaji and translations.
+Your own music — from your phone, Google Drive or your NAS — with synced lyrics, romaji and translations.
 
 [![Release](https://img.shields.io/github/v/release/HKmario852/monologue?style=flat-square&color=A74932)](https://github.com/HKmario852/monologue/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/HKmario852/monologue/total?style=flat-square&color=2F5D50)](https://github.com/HKmario852/monologue/releases)
@@ -25,6 +25,7 @@ Your own music — from your phone and Google Drive — with synced lyrics, roma
 
 - **🎵 Your library** — songs, artists, albums and folders on your phone, plus playlists, favourites and a queue.
 - **☁️ Google Drive** — browse your music on Drive, stream it, or download it for offline listening.
+- **🗄️ NAS (Jellyfin)** — sign in to your own Jellyfin server at home or over Tailscale; the original file on Wi-Fi, 320k on mobile data, downloads of the original. Choose Drive or NAS for the main library.
 - **📝 Lyrics** — synced lyrics that scroll with the song; Japanese lyrics with on-device romaji; human-made Chinese translations found automatically, with on-device machine translation as a fallback; full-screen lyrics.
 - **🔎 Search & discover** — one search box for your library, Drive and online music, plus YouTube Music categories.
 - **📊 Listening recap** — your top songs by week, month or all time, and optional ListenBrainz scrobbling.
@@ -86,7 +87,7 @@ On Windows use `gradlew.bat`. The APKs are in `app/build/outputs/apk/`. CI runs 
 
 ## 🔒 Privacy
 
-No ads and no sign-up. Online features (Drive, lyrics, ListenBrainz) only send data after you turn them on. Details: [docs/PRIVACY.md](docs/PRIVACY.md) (in Chinese).
+No ads and no sign-up. Online features (Drive, NAS, lyrics, ListenBrainz) only send data after you turn them on. Details: [docs/PRIVACY.md](docs/PRIVACY.md) (in Chinese).
 
 ## ⚠️ Disclaimer
 

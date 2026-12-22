@@ -5,7 +5,7 @@
 # Monologue
 
 **따뜻한 LP 감성의 Android 음악 플레이어.**<br>
-휴대폰과 Google Drive에 있는 내 음악을 싱크 가사, 로마자 표기, 번역과 함께.
+휴대폰, Google Drive, NAS에 있는 내 음악을 싱크 가사, 로마자 표기, 번역과 함께.
 
 [![Release](https://img.shields.io/github/v/release/HKmario852/monologue?style=flat-square&color=A74932)](https://github.com/HKmario852/monologue/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/HKmario852/monologue/total?style=flat-square&color=2F5D50)](https://github.com/HKmario852/monologue/releases)
@@ -25,6 +25,7 @@
 
 - **🎵 보관함** — 휴대폰의 곡, 아티스트, 앨범, 폴더와 플레이리스트, 즐겨찾기, 재생 대기열.
 - **☁️ Google Drive** — Drive의 음악을 탐색하고 스트리밍하거나 오프라인용으로 다운로드.
+- **🗄️ NAS (Jellyfin)** — 집에서 또는 Tailscale로 내 Jellyfin 서버에 로그인. Wi-Fi에서는 원본 파일, 모바일 데이터에서는 320k로 재생하고 원본 파일을 다운로드. 메인 라이브러리는 Drive 또는 NAS 중 선택.
 - **📝 가사** — 재생에 맞춰 스크롤되는 싱크 가사, 일본어 가사의 로마자 표기를 기기에서 생성, 사람이 번역한 중국어 번역을 자동으로 찾고 없으면 기기 내 기계 번역 사용, 전체 화면 가사.
 - **🔎 검색과 탐색** — 보관함, Drive, 온라인 음악을 한 번에 검색. YouTube Music 카테고리도 제공.
 - **📊 감상 기록** — 주간, 월간, 전체 기간의 많이 들은 곡. ListenBrainz 스크로블 선택 가능.
@@ -86,7 +87,7 @@ Windows에서는 `gradlew.bat` 을 사용하세요. APK는 `app/build/outputs/ap
 
 ## 🔒 개인정보
 
-광고 없음, 가입 불필요. 온라인 기능 (Drive, 가사, ListenBrainz) 은 켰을 때만 데이터를 보냅니다. 자세한 내용: [docs/PRIVACY.md](../PRIVACY.md) (중국어).
+광고 없음, 가입 불필요. 온라인 기능 (Drive, NAS, 가사, ListenBrainz) 은 켰을 때만 데이터를 보냅니다. 자세한 내용: [docs/PRIVACY.md](../PRIVACY.md) (중국어).
 
 ## ⚠️ 고지
 

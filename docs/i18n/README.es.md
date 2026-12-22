@@ -5,7 +5,7 @@
 # Monologue
 
 **Un reproductor de música para Android, cálido y con estilo de vinilo.**<br>
-Tu propia música —del teléfono y de Google Drive— con letras sincronizadas, romaji y traducciones.
+Tu propia música —del teléfono, de Google Drive o de tu NAS— con letras sincronizadas, romaji y traducciones.
 
 [![Release](https://img.shields.io/github/v/release/HKmario852/monologue?style=flat-square&color=A74932)](https://github.com/HKmario852/monologue/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/HKmario852/monologue/total?style=flat-square&color=2F5D50)](https://github.com/HKmario852/monologue/releases)
@@ -25,6 +25,7 @@ Tu propia música —del teléfono y de Google Drive— con letras sincronizadas
 
 - **🎵 Tu biblioteca** — canciones, artistas, álbumes y carpetas del teléfono, además de listas, favoritos y cola de reproducción.
 - **☁️ Google Drive** — explora tu música en Drive, escúchala en streaming o descárgala para escucharla sin conexión.
+- **🗄️ NAS (Jellyfin)** — inicia sesión en tu propio servidor Jellyfin en casa o por Tailscale; el archivo original por Wi-Fi, 320k con datos móviles y descargas del original. Elige Drive o NAS para la biblioteca principal.
 - **📝 Letras** — letras sincronizadas que avanzan con la canción; romaji generado en el teléfono para letras en japonés; traducciones al chino hechas por personas, buscadas automáticamente, con traducción automática en el teléfono como alternativa; letras a pantalla completa.
 - **🔎 Buscar y descubrir** — un solo buscador para tu biblioteca, Drive y música en línea, además de categorías de YouTube Music.
 - **📊 Resumen de escucha** — tus canciones más escuchadas por semana, mes o de siempre, y scrobbling opcional a ListenBrainz.
@@ -86,7 +87,7 @@ En Windows usa `gradlew.bat`. Los APK quedan en `app/build/outputs/apk/`.
 
 ## 🔒 Privacidad
 
-Sin anuncios y sin registro. Las funciones en línea (Drive, letras, ListenBrainz) solo envían datos cuando las activas. Detalles: [docs/PRIVACY.md](../PRIVACY.md) (en chino).
+Sin anuncios y sin registro. Las funciones en línea (Drive, NAS, letras, ListenBrainz) solo envían datos cuando las activas. Detalles: [docs/PRIVACY.md](../PRIVACY.md) (en chino).
 
 ## ⚠️ Aviso
 

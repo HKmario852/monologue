@@ -5,7 +5,7 @@
 # Monologue
 
 **あたたかみのあるレコード風 Android 音楽プレーヤー。**<br>
-スマホと Google Drive にある自分の音楽を、同期歌詞・ローマ字・翻訳つきで。
+スマホ・Google Drive・NAS にある自分の音楽を、同期歌詞・ローマ字・翻訳つきで。
 
 [![Release](https://img.shields.io/github/v/release/HKmario852/monologue?style=flat-square&color=A74932)](https://github.com/HKmario852/monologue/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/HKmario852/monologue/total?style=flat-square&color=2F5D50)](https://github.com/HKmario852/monologue/releases)
@@ -25,6 +25,7 @@
 
 - **🎵 ライブラリ**：スマホ内の曲・アーティスト・アルバム・フォルダ、プレイリスト、お気に入り、再生キュー。
 - **☁️ Google Drive**：Drive 上の音楽を閲覧し、ストリーミング再生やオフライン用のダウンロードができます。
+- **🗄️ NAS（Jellyfin）**：自宅または Tailscale 経由で自分の Jellyfin サーバーにログイン。Wi-Fi では元ファイル、モバイルデータでは 320k で再生し、元ファイルをダウンロードできます。メインのライブラリは Drive か NAS を選べます。
 - **📝 歌詞**：再生に合わせてスクロールする同期歌詞。日本語の歌詞はスマホ上でローマ字を生成。有志による中国語訳を自動で探し、見つからない場合はスマホ上の機械翻訳を使用。全画面歌詞にも対応。
 - **🔎 検索と発見**：ライブラリ・Drive・オンライン音楽をひとつの検索欄で。YouTube Music のカテゴリも。
 - **📊 リスニング記録**：週・月・全期間のよく聴いた曲。ListenBrainz への送信も選べます。
@@ -86,7 +87,7 @@ Windows では `gradlew.bat` を使います。APK は `app/build/outputs/apk/` 
 
 ## 🔒 プライバシー
 
-広告なし、登録不要。オンライン機能（Drive、歌詞、ListenBrainz）は、オンにしたときだけデータを送信します。詳細は [docs/PRIVACY.md](../PRIVACY.md)（中国語）。
+広告なし、登録不要。オンライン機能（Drive、NAS、歌詞、ListenBrainz）は、オンにしたときだけデータを送信します。詳細は [docs/PRIVACY.md](../PRIVACY.md)（中国語）。
 
 ## ⚠️ 免責事項
 

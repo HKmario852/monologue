@@ -5,7 +5,7 @@
 # Monologue
 
 **暖白黑膠風格的 Android 音樂播放器。**<br>
-播放手機與 Google Drive 裡你自己的音樂，附同步歌詞、羅馬拼音與翻譯。
+播放手機、Google Drive 或 NAS 裡你自己的音樂，附同步歌詞、羅馬拼音與翻譯。
 
 [![Release](https://img.shields.io/github/v/release/HKmario852/monologue?style=flat-square&color=A74932)](https://github.com/HKmario852/monologue/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/HKmario852/monologue/total?style=flat-square&color=2F5D50)](https://github.com/HKmario852/monologue/releases)
@@ -25,6 +25,7 @@
 
 - **🎵 媒體庫**：手機裡的單曲、歌手、專輯與資料夾，還有歌單、最愛與播放隊列。
 - **☁️ Google Drive**：瀏覽 Drive 上的音樂，直接串流或下載離線聆聽。
+- **🗄️ NAS（Jellyfin）**：登入你自己的 Jellyfin 伺服器（在家或經 Tailscale）；Wi-Fi 播放原檔，行動數據轉 320k，可下載原檔。主畫面歌庫可選 Drive 或 NAS。
 - **📝 歌詞**：跟著播放捲動的同步歌詞；日文歌詞可在手機上產生羅馬拼音；自動尋找網友人手中文翻譯，找不到才用手機上的機器翻譯；全螢幕歌詞。
 - **🔎 搜尋與探索**：一個搜尋框同時搜尋媒體庫、雲端與線上音樂，另有 YouTube Music 分類。
 - **📊 聆聽回顧**：按週、月或全部時間的熱門歌曲，可選擇同步到 ListenBrainz。
@@ -86,7 +87,7 @@ Windows 請用 `gradlew.bat`。APK 位於 `app/build/outputs/apk/`。
 
 ## 🔒 私隱
 
-沒有廣告，不需註冊。線上功能（Drive、歌詞、ListenBrainz）要你開啟後才會傳送資料。詳情見 [docs/PRIVACY.md](../PRIVACY.md)。
+沒有廣告，不需註冊。線上功能（Drive、NAS、歌詞、ListenBrainz）要你開啟後才會傳送資料。詳情見 [docs/PRIVACY.md](../PRIVACY.md)。
 
 ## ⚠️ 聲明
 
