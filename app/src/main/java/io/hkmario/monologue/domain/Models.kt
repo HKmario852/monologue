@@ -5,7 +5,7 @@ import java.util.UUID
 
 enum class Phase { Loading, Ready, Empty, Error, PermissionRequired, Unconfigured, Offline }
 enum class LibraryTab(val label: String) { Tracks("單曲"), Artists("歌手"), Albums("專輯"), Folders("資料夾") }
-enum class Source { Local, Drive, Online }
+enum class Source { Local, Drive, Online, Nas }
 enum class DownloadStatus { Queued, Downloading, Complete, Failed, Cancelled }
 enum class DownloadPhase { Idle, Running, Waiting, Complete, Cancelled }
 enum class Connection { Unconfigured, Verifying, Connected, InvalidToken, NetworkError, AuthorizationRequired }

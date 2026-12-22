@@ -1,0 +1,93 @@
+package io.hkmario.monologue
+
+import io.hkmario.monologue.domain.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class NasTest {
+    private fun item(id: String, title: String, artist: String, rec: String?, source: Source = Source.Nas) = NasItem(Track("nas:$id", title, artist, uri = "jellyfin://$id", source = source), rec)
+
+    @Test fun normalizesTypedAddresses() {
+        assertEquals("http://192.168.0.7:8096", normalizeNasAddress("192.168.0.7:8096"))
+        assertEquals("http://192.168.0.7:8096", normalizeNasAddress("HTTP://192.168.0.7:8096/web/"))
+        assertEquals("https://nas.tail1234.ts.net", normalizeNasAddress("https://nas.tail1234.ts.net/"))
+        assertNull(normalizeNasAddress(""))
+        assertNull(normalizeNasAddress("not a host"))
+    }
+
+    @Test fun refusesPublicCleartext() {
+        val hosts = setOf("192.168.0.7", "100.101.1.2")
+        assertTrue(cleartextAllowed("http", "192.168.0.7", hosts))
+        assertTrue(cleartextAllowed("http", "100.101.1.2", hosts))
+        assertFalse(cleartextAllowed("http", "192.168.0.8", hosts))
+        assertFalse(cleartextAllowed("http", "192.168.0.7.evil.com", hosts))
+        assertTrue(cleartextAllowed("https", "example.com", emptySet()))
+        assertFalse(isPrivateNasHost("8.8.8.8"))
+        assertFalse(isPrivateNasHost("172.15.0.1"))
+        assertTrue(isPrivateNasHost("172.16.0.1"))
+        assertFalse(isPrivateNasHost("100.63.255.255"))
+        assertTrue(isPrivateNasHost("100.64.0.1"))
+        assertTrue(isPrivateNasHost("x.ts.net"))
+        assertFalse(isPrivateNasHost("ts.net.evil.com"))
+    }
+
+    @Test fun addressOrderPrefersLastWorking() {
+        assertEquals(listOf("http://b", "http://a"), nasAddressOrder("http://a", "http://b", "http://b"))
+        assertEquals(listOf("http://a"), nasAddressOrder("http://a", null, "http://zzz"))
+    }
+
+    @Test fun rolesSurviveRenamedLibraries() {
+        val libs = listOf(NasLibrary("1", "音樂"), NasLibrary("2", "音樂（MP3）"))
+        assertEquals(NasRoles("1", "2"), chooseNasRoles(libs, null, null))
+        assertEquals(NasRoles("1", "2"), chooseNasRoles(libs, "9", "2"))
+        assertEquals(NasRoles("5", null), chooseNasRoles(listOf(NasLibrary("5", "Songs")), null, null))
+        val same = chooseNasRoles(libs, "2", "2")
+        assertNotEquals(same.main, same.fallback)
+    }
+
+    @Test fun differentRecordingsAreNotPaired() {
+        val main = listOf(item("m1", "Bull's Eye", "A", "rec1"), item("m2", "Same", "B", "r2"), item("m3", "Same", "B", "r3"))
+        val fallback = listOf(
+            item("f1", "x", "y", "rec1"),
+            item("f2", "ＢＵＬＬ'Ｓ ＥＹＥ", "a", null),
+            item("f3", "Same", "B", "other"),
+            item("f4", "Unmatched", "Z", null),
+        )
+        assertEquals(listOf("nas:m1", "nas:m2", "nas:m3", "nas:f3", "nas:f4"), preferMain(main, fallback).map { it.id })
+    }
+
+    @Test fun cacheKeyDiffersByQuality() {
+        assertNotEquals(nasCacheKey("abc", true), nasCacheKey("abc", false))
+        assertFalse(nasCacheKey("abc", true).contains("oken"))
+    }
+
+    @Test fun streamPathsCarryNoToken() {
+        val o = nasStreamPath("abc", false, "u", "d")
+        assertTrue(o.startsWith("Audio/abc/stream")); assertTrue(o.contains("static=true"))
+        val t = nasStreamPath("abc", true, "u", "d")
+        assertTrue(t.startsWith("Audio/abc/universal")); assertTrue(t.contains("MaxStreamingBitrate=320000"))
+        for (p in listOf(o, t)) { assertFalse(p.contains("api_key")); assertFalse(p.contains("Token")) }
+    }
+
+    @Test fun classifiesFailures() {
+        assertEquals(NasFailure.Unreachable, nasFailure(null))
+        assertEquals(NasFailure.SignIn, nasFailure(401))
+        assertEquals(NasFailure.SignIn, nasFailure(403))
+        assertEquals(NasFailure.Server, nasFailure(500))
+    }
+
+    @Test fun cloudLibraryFollowsMode() {
+        val drive = Track("drive:1", "t", uri = "u", source = Source.Drive)
+        val nas = Track("nas:1", "t", uri = "u", source = Source.Nas)
+        val local = Track("l", "t", uri = "u")
+        val d = setOf("drive:1"); val n = setOf("nas:1")
+        assertTrue(inCloudLibrary(drive, "drive", d, n)); assertFalse(inCloudLibrary(drive, "nas", d, n))
+        assertTrue(inCloudLibrary(nas, "nas", d, n)); assertFalse(inCloudLibrary(nas, "drive", d, n))
+        assertTrue(inCloudLibrary(local, "drive", d, n)); assertTrue(inCloudLibrary(local, "nas", d, n))
+    }
+
+    @Test fun authorizationHeaderShape() {
+        assertEquals("MediaBrowser Client=\"Monologue\", Device=\"Pixel\", DeviceId=\"d1\", Version=\"0.5.0\", Token=\"t\"", jellyfinAuthorization("Pixel", "d1", "0.5.0", "t"))
+        assertEquals("MediaBrowser Client=\"Monologue\", Device=\"Pixel\", DeviceId=\"d1\", Version=\"0.5.0\"", jellyfinAuthorization("Pixel", "d1", "0.5.0", null))
+    }
+}
