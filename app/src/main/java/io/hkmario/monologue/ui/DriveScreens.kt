@@ -138,7 +138,7 @@ internal val SerifItalic=androidx.compose.ui.text.TextStyle(fontFamily=androidx.
         HorizontalDivider(color=Ink)
         val name=index.name(selected)
         InkButton("以「$name」為音樂庫 →",null,Modifier.fillMaxWidth().padding(top=16.dp),enabled=state.phase!=Phase.Loading) { onEvent(UiEvent.DriveChooseRoot(selected,name)) }
-        Text("之後可在「設定 › Google Drive 與下載」更改或中斷連接",Modifier.align(Alignment.CenterHorizontally).padding(vertical=10.dp),style=SerifItalic.copy(fontSize=12.sp),color=Muted)
+        Text("之後可在「設定 › 雲端與下載」更改或中斷連接",Modifier.align(Alignment.CenterHorizontally).padding(vertical=10.dp),style=SerifItalic.copy(fontSize=12.sp),color=Muted)
     }
 }
 @Composable private fun PickerRow(name: String,detail: String,selected: Boolean,canOpen: Boolean,select: ()->Unit,italic: Boolean=false,open: ()->Unit) {

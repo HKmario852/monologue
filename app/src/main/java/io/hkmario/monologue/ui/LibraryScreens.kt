@@ -252,7 +252,7 @@ val albumSorts=linkedMapOf("name" to "依專輯名稱","artist" to "依歌手","
             }
             Column(Modifier.weight(1f).padding(start=16.dp)) {
                 Text(t.title,style=SerifTitle.copy(fontSize=19.sp),color=if(playing) Accent else Ink,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(listOfNotNull(t.artist,if(t.durationMs>0) formatTime(t.durationMs) else null,if(t.source==Source.Drive && t.offlinePath==null) "雲端" else null).joinToString(" · "),Modifier.padding(top=2.dp),style=SerifItalic.copy(fontSize=14.sp),color=if(playing) Accent else Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(listOfNotNull(t.artist,if(t.durationMs>0) formatTime(t.durationMs) else null,if((t.source==Source.Drive || t.source==Source.Nas) && t.offlinePath==null) "雲端" else null).joinToString(" · "),Modifier.padding(top=2.dp),style=SerifItalic.copy(fontSize=14.sp),color=if(playing) Accent else Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             ActionIcon(Icons.Outlined.MoreVert,"${t.title} 更多操作",action=more)
         }

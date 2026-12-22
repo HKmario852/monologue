@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.hkmario.monologue.ui.*
 import io.hkmario.monologue.domain.*
+import io.hkmario.monologue.data.row
 import kotlinx.collections.immutable.*
 import org.junit.*
 import org.junit.runner.RunWith
@@ -154,6 +155,41 @@ class UiAcceptanceTest {
         Assert.assertNull(last)
         compose.onNodeWithText("在 YouTube 搜尋「afterglow」").performScrollTo().performClick()
         Assert.assertEquals(UiEvent.Online(OnlineAction.Search),last)
+    }
+    @Test fun cloudLibrarySettingSwitchesMergedSongs() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val app=instrumentation.targetContext.applicationContext as MonologueApp
+        val graph=app.graph
+        val driveSong=Track("cloudlib-drive","雲端庫甲 Drive","monologue QA",uri="drive://cloudlib-drive",source=Source.Drive)
+        val nasSong=Track("cloudlib-nas","雲端庫乙 NAS","monologue QA",uri="jellyfin://cloudlib-nas",source=Source.Nas)
+        val driveIds=graph.drive.libraryIds;val nasIds=graph.nas.libraryIds
+        val mode=kotlinx.coroutines.runBlocking {graph.settings.snapshot().values["cloudLibrary"]}
+        val store=androidx.lifecycle.ViewModelStore();lateinit var vm: AppViewModel
+        try {
+            graph.drive.saveLibrary(driveIds+driveSong.id);graph.nas.saveLibrary(nasIds+nasSong.id)
+            kotlinx.coroutines.runBlocking {graph.settings.set("cloudLibrary","drive");graph.db.dao().putTracks(listOf(driveSong.row(),nasSong.row()))}
+            instrumentation.runOnMainSync {vm=androidx.lifecycle.ViewModelProvider(store,androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app))[AppViewModel::class.java]}
+            fun shown()=vm.state.value.library.tracks.map {it.title}
+            fun waitFor(what: String,ok: ()->Boolean) {val end=System.currentTimeMillis()+5000;while(!ok() && System.currentTimeMillis()<end) Thread.sleep(50);Assert.assertTrue(what,ok())}
+            waitFor("drive songs shown first") {driveSong.title in shown()}
+            Assert.assertFalse(nasSong.title in shown())
+            // The row in 設定 › 雲端與下載 offers both clouds and sends the choice.
+            var last: UiEvent?=null
+            compose.setContent {MonologueTheme {SettingsDetail(3,PreviewFixtures.app,{last=it},{},{},{},{},{},{},{})}}
+            compose.onNodeWithText("雲端歌庫").performScrollTo().performClick()
+            compose.onAllNodesWithText("Google Drive").assertCountEquals(2) // the row's value and the dialog option
+            compose.onNodeWithText("NAS").performClick()
+            Assert.assertEquals(UiEvent.Setting("cloudLibrary","nas"),last)
+            // The library follows the setting as soon as it changes.
+            instrumentation.runOnMainSync {vm.dispatch(UiEvent.Setting("cloudLibrary","nas"))}
+            waitFor("nas songs shown after the switch") {nasSong.title in shown()}
+            Assert.assertFalse(driveSong.title in shown())
+        } finally {
+            instrumentation.runOnMainSync {store.clear()}
+            graph.drive.saveLibrary(driveIds);graph.nas.saveLibrary(nasIds)
+            kotlinx.coroutines.runBlocking {graph.settings.set("cloudLibrary",mode ?: "drive")}
+            QaFixtureCleanup().removeOnlyKnownInstrumentationFixtures()
+        }
     }
     @Test fun settingsSearchFindsTokenGroup() {
         compose.setContent {MonologueTheme {SettingsHome {}}}

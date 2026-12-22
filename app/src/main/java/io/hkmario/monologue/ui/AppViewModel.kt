@@ -100,9 +100,10 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
         if(user!=null) { mutable.update { it.copy(listenBrainz=it.listenBrainz.copy(username=user,connection=Connection.Verifying)) }; graph.secrets.get("listenbrainz")?.let(::verifyToken) }
         viewModelScope.launch { storage(); if(hasAudioPermission() || getApplication<Application>().contentResolver.persistedUriPermissions.any {it.isReadPermission}) scan() else mutable.update { it.copy(library=it.library.copy(phase=Phase.PermissionRequired)) } }
     }
+    private val cloudSources=setOf(Source.Drive,Source.Nas)
     private fun libraryTracks(): PersistentList<Track> {
-        val cloud=graph.drive.libraryIds
-        val tracks=allTracks.filter { it.source==Source.Local || it.offlinePath!=null || it.source==Source.Online && it.favorite || it.source==Source.Drive && it.id in cloud }
+        val mode=state.value.settings.text("cloudLibrary","drive");val drive=graph.drive.libraryIds;val nas=graph.nas.libraryIds
+        val tracks=allTracks.filter { it.offlinePath!=null || it.source==Source.Online && it.favorite || it.source in cloudSources && inCloudLibrary(it,mode,drive,nas) || it.source==Source.Local }
         return sortLibrary(tracks,state.value.settings.text("sort","title")).toPersistentList()
     }
     fun hasAudioPermission()=ContextCompat.checkSelfPermission(getApplication(),if(Build.VERSION.SDK_INT>=33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED
@@ -154,7 +155,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
                 if(event.key=="minDuration") require(event.value.toFloatOrNull()?.let {it>=0f && it.isFinite()}==true)
                 if(event.key=="lbSync" && event.value=="true") require(graph.secrets.get("lb-user")!=null) { "請先驗證 ListenBrainz Token" }
                 graph.settings.set(event.key,event.value)
-                if(event.key=="sort") { mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks())) }; updateSearch(false) }
+                if(event.key=="sort" || event.key=="cloudLibrary") { mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks())) }; updateSearch(false) }
                 if(event.key=="lbSync" && event.value=="true") WorkScheduler.sync(getApplication())
             }
             is UiEvent.Sleep -> graph.playback.setSleep(event.minutes,event.endOfTrack)

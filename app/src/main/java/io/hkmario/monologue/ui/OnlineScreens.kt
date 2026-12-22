@@ -38,7 +38,8 @@ val spotifyAvailable get()=BuildConfig.SPOTIFY_CLIENT_ID.isNotBlank() && !BuildC
     fun act(a: OnlineAction)=onEvent(UiEvent.Online(a))
     val q=normalize(online.query)
     val matches=remember(q,library.tracks) { if(q.isEmpty()) emptyList() else library.tracks.filter {normalize(it.title).contains(q) || normalize(it.artist).contains(q) || normalize(it.album).contains(q)} }
-    val local=matches.filter {it.source!=Source.Drive}; val cloud=matches.filter {it.source==Source.Drive}
+    val isCloud={t: Track -> t.source==Source.Drive || t.source==Source.Nas}
+    val local=matches.filterNot(isCloud); val cloud=matches.filter(isCloud)
     val sources=plugins.plugins.filter {settings.bool("plugin.${it.id}.enabled",true) && (it.id!="spotify" || online.spotifyConnected)}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(start=24.dp,end=24.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {
@@ -65,7 +66,7 @@ val spotifyAvailable get()=BuildConfig.SPOTIFY_CLIENT_ID.isNotBlank() && !BuildC
             items(if(allLocal) local else local.take(5),key={"local:"+it.id}) {t -> LibraryTrackRow(t,t.id==playingId,{onEvent(UiEvent.Play(t))},{onMore(t)})}
             if(local.size>5 && !allLocal) item {TextButton(onClick={allLocal=true}) {Text("顯示全部 ${local.size} 首")}}
             if(cloud.isNotEmpty()) {
-                item {SectionTitle("Google Drive · ${cloud.size} 首")}
+                item {SectionTitle("${if(cloud.all {it.source==Source.Nas}) "NAS" else if(cloud.all {it.source==Source.Drive}) "Google Drive" else "雲端"} · ${cloud.size} 首")}
                 items(if(allCloud) cloud else cloud.take(5),key={"cloud:"+it.id}) {t -> LibraryTrackRow(t,t.id==playingId,{onEvent(UiEvent.Play(t))},{onMore(t)})}
                 if(cloud.size>5 && !allCloud) item {TextButton(onClick={allCloud=true}) {Text("顯示全部 ${cloud.size} 首")}}
             }

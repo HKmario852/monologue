@@ -71,7 +71,8 @@ private val settingIcons: Map<String, ImageVector> = mapOf(
     "自動更新索引" to Icons.Outlined.Sync, "清除本機索引" to Icons.Outlined.DeleteSweep, "最短音訊長度（秒）" to Icons.Outlined.Timer,
     "預設 Tab" to Icons.Outlined.Tab, "歌曲排序" to Icons.AutoMirrored.Outlined.Sort, "專輯排序" to Icons.Outlined.SortByAlpha,
     "記錄搜尋歷史" to Icons.Outlined.History, "清空目前 Tab 搜尋紀錄" to Icons.Outlined.ClearAll,
-    // Google Drive 與下載
+    // 雲端與下載
+    "雲端歌庫" to Icons.Outlined.CloudQueue,
     "連接／重新驗證" to Icons.Outlined.CloudSync, "斷開 Google Drive" to Icons.Outlined.CloudOff, "永久下載位置" to Icons.Outlined.Folder,
     "只用 Wi-Fi 下載" to Icons.Outlined.Wifi, "下載中心" to Icons.Outlined.Download,
     "管理離線下載" to Icons.Outlined.OfflinePin,

@@ -17,13 +17,13 @@ import androidx.compose.ui.unit.dp
 import io.hkmario.monologue.BuildConfig
 import io.hkmario.monologue.domain.*
 
-val settingsGroups=listOf("外觀與導航","播放","媒體庫","Google Drive 與下載","儲存空間","歌詞","聆聽統計","ListenBrainz","通知與背景行為","關於、隱私及維護","音源外掛與音質","App 更新")
+val settingsGroups=listOf("外觀與導航","播放","媒體庫","雲端與下載","儲存空間","歌詞","聆聽統計","ListenBrainz","通知與背景行為","關於、隱私及維護","音源外掛與音質","App 更新")
 /** What each group contains, so settings search finds items by name rather than only group titles. */
 val settingsKeywords=listOf(
     "主題 深色 暖白 動態 導航 底部 側邊 bottom drawer banner 黑膠 旋轉 動態效果 語言",
     "恢復 隊列 自動播放 中斷 耳機 速度 等化器 睡眠 淡出 下載優先 行動網絡 串流",
     "權限 資料夾 掃描 索引 隱藏 長度 tab 排序 搜尋歷史",
-    "google drive 雲端 連接 授權 斷開 根資料夾 下載位置 wi-fi 暫停 下載中心",
+    "google drive nas jellyfin 雲端歌庫 雲端 連接 授權 斷開 根資料夾 下載位置 wi-fi 暫停 下載中心",
     "快取 暫存 cache 儲存 空間 離線 永久下載 歌詞快取 封面",
     "歌詞 字體 翻譯 偏移 lrc lrclib",
     "統計 時區 排行榜 回顧 匯出 csv 清除",
@@ -93,6 +93,8 @@ val timeZones=listOf("Asia/Hong_Kong" to "香港","Asia/Taipei" to "台北","Asi
                 SettingAction("清除本機索引","只移除索引，不刪除音訊檔案") {confirm="清除本機索引？音樂檔仍然保留，可重新掃描。" to UiEvent.ClearIndex}
             }
             3 -> {
+                Choice("雲端歌庫",s.text("cloudLibrary","drive"),listOf("drive" to "Google Drive","nas" to "NAS")) {setting("cloudLibrary",it)}
+                Info("主畫面的單曲、歌手、專輯只合併所選雲端的歌曲；另一個雲端仍可從資料夾進入。")
                 Info(state.drive.account ?: "Google Drive 尚未連接")
                 SettingAction("連接／重新驗證","唯讀權限用於瀏覽你既有的 Drive 音樂") {onEvent(UiEvent.ConnectDrive)}
                 SettingAction("斷開 Google Drive","停止雲端操作及未完成下載；保留永久下載") {confirm="斷開 Drive？目前下載會停止，永久下載會保留。" to UiEvent.DisconnectDrive}

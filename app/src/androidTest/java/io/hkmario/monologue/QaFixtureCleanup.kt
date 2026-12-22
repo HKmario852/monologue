@@ -11,6 +11,7 @@ class QaFixtureCleanup {
         val db=app.graph.db.openHelper.writableDatabase
         val rows=app.graph.db.dao().tracks().filter {
             (it.id=="search-1" && it.uri=="file:test") || (it.id=="search-2" && it.uri=="file:test2") ||
+                (it.id.startsWith("cloudlib-") && it.artist=="monologue QA") ||
                 (it.id in setOf("device-test","device-test-2") && it.artist=="monologue QA" && it.uri.endsWith("/test-audio.wav"))
         }
         db.beginTransaction()
