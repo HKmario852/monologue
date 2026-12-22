@@ -98,6 +98,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
         }.collect { rows -> mutable.update { it.copy(library=it.library.copy(playlists=rows)) } } }
         viewModelScope.launch { graph.playback.state.collect { player ->
             mutable.update { it.copy(player=player) }
+            nasFromPlayer(player.nasFailure)
             if(lastTrack!=player.entry?.track?.id) { lastTrack=player.entry?.track?.id; player.entry?.track?.id?.let(::loadLyrics) ?: mutable.update { it.copy(lyrics=LyricsUiState()) }; prefetchNextLyrics() }
         } }
         viewModelScope.launch { graph.playback.queue.collect { q -> mutable.update { it.copy(queue=q) } } }
@@ -190,7 +191,8 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
             UiEvent.NasSignOut -> nasSignOut()
             is UiEvent.NasOpen -> mutable.update { it.copy(nas=it.nas.copy(open=event.libraryId,query="")) }
             is UiEvent.NasQuery -> mutable.update { it.copy(nas=it.nas.copy(query=event.value)) }
-            is UiEvent.NasRefresh -> nasSync(force=event.force)
+            // 重試 / 重新整理 probes again at once; opening the page (force=false) keeps the fail-fast window.
+            is UiEvent.NasRefresh -> { if(event.force) graph.nas.retry(); nasSync(force=event.force) }
             is UiEvent.NasRoles -> nasSync(NasRoles(event.main,event.fallback?.takeIf { it!=event.main }))
             UiEvent.NasDownloadOpen -> launch {
                 val n=state.value.nas
@@ -364,6 +366,8 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
     private fun play(requested: List<Track>) {
         // While the NAS can't be reached only downloaded NAS songs play; asking for the others says why, and looks again.
         val tracks=if(state.value.nas.reachable) requested else requested.filter { !(it.source==Source.Nas && it.offlinePath==null) }
+        // A tap is the user asking: the NAS is probed again even inside the fail-fast window.
+        if(requested.any { it.source==Source.Nas && it.offlinePath==null }) graph.nas.retry()
         if(tracks.isEmpty() && requested.isNotEmpty()) { launch { effectsChannel.send(UiEffect.Message("連唔到 NAS")) }; nasSync(); return }
         val cloud=tracks.any { it.source!=Source.Local && it.offlinePath==null }
         if(cloud && !state.value.settings.bool("mobileStreaming")) {
@@ -442,6 +446,13 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
             is NasUnreachable -> mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Ready,reachable=false,error=null)) }
             else -> mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Ready,error=e.message ?: "NAS 操作未完成")) }
         }
+    }
+    private var playerNasFailure: NasFailure?=null
+    /** A song that failed because the NAS can't be reached marks it unreachable, so its rows say so; the next good sync clears it. */
+    private fun nasFromPlayer(failure: NasFailure?) {
+        if(failure==playerNasFailure) return
+        playerNasFailure=failure
+        if(failure==NasFailure.Unreachable) mutable.update { it.copy(nas=it.nas.copy(reachable=false)) }
     }
     private fun nasSaveAddresses(home: String,away: String) {
         viewModelScope.launch { nasLock.withLock {

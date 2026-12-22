@@ -235,6 +235,15 @@ class NasTest {
         assertEquals("jellyfin://a/image", keepNasLocalState(fresh, saved.copy(artwork = "jellyfin://a/image")).artwork)
     }
 
+    @Test fun anExplicitRetryEndsTheFailFastWindow() {
+        var t = 5_000L; val r = NasReach({ t })
+        r.allFailed(); assertTrue(r.isDown())
+        // 重試 or a tap on a song: probe again now, not after 30 s.
+        r.retry(); assertFalse(r.isDown()); assertNull(r.trusted())
+        // A retry while an address is trusted keeps it: nothing to probe.
+        r.worked("http://a"); r.retry(); assertEquals("http://a", r.trusted())
+    }
+
     @Test fun reachFailsFastWhileDown() {
         var t = 5_000L; val r = NasReach({ t })
         assertFalse(r.isDown()); r.allFailed(); assertTrue(r.isDown()); t += 29_000

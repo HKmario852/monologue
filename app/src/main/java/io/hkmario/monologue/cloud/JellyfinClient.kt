@@ -106,6 +106,8 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
         if(network==null) reach.allFailed()
         throw NasUnreachable()
     }
+    /** For a request the user made (重試, playing a song): the next call probes the NAS now, even inside the fail-fast window. Automatic loads (covers, opening the page) keep failing fast. */
+    fun retry() = reach.retry()
     /** Sign-in answers 401 for a wrong password, which is not "sign in again" and must not clear a valid token. */
     private suspend fun authenticate(path: String, body: JSONObject) {
         val result=try { post(baseUrl(),path,body,auth=true) } catch(e: NasSignInNeeded) { throw IOException("帳戶或密碼不正確") }

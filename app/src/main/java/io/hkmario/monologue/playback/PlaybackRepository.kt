@@ -217,7 +217,8 @@ class PlaybackRepository(private val graph: AppGraph) {
         override fun onPlayerError(error: PlaybackException) {
             // 連唔到 NAS / 需要重新登入 NAS say what to do; other failures keep the general message.
             val nas=generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is io.hkmario.monologue.cloud.NasUnreachable || it is io.hkmario.monologue.cloud.NasSignInNeeded }
-            state.value=state.value.copy(phase=Phase.Error,error=nas?.let { "播放失敗：${it.message}" } ?: "播放失敗：${error.errorCodeName}。請檢查檔案、授權及音訊格式。")
+            state.value=state.value.copy(phase=Phase.Error,error=nas?.let { "播放失敗：${it.message}" } ?: "播放失敗：${error.errorCodeName}。請檢查檔案、授權及音訊格式。",
+                nasFailure=when(nas) { is io.hkmario.monologue.cloud.NasUnreachable -> NasFailure.Unreachable; is io.hkmario.monologue.cloud.NasSignInNeeded -> NasFailure.SignIn; else -> null })
         }
     }
     /** The stretch of listening going on now, kept in memory between writes. */
@@ -269,7 +270,7 @@ class PlaybackRepository(private val graph: AppGraph) {
         progress.value=progress.value.copy(entryId=entry?.id,positionMs=p.currentPosition,bufferedMs=p.bufferedPosition)
         val format=p.audioFormat
         val quality=format?.let {f->listOfNotNull(f.sampleMimeType, f.bitrate.takeIf {it>0}?.let {"${it/1000} kbps"}, f.sampleRate.takeIf {it>0}?.let {"$it Hz"}, f.channelCount.takeIf {it>0}?.let {"$it 聲道"}).joinToString(" · ")}
-        state.value=NowPlayingUiState(if(p.playerError!=null) Phase.Error else if(entry==null) Phase.Empty else Phase.Ready,entry,p.isPlaying || gapPending,p.playbackState==Player.STATE_BUFFERING,p.isCurrentMediaItemSeekable,p.duration.coerceAtLeast(0),p.shuffleModeEnabled,p.repeatMode,p.playbackParameters.speed,if(p.playerError!=null) state.value.error else null,audioFormat=quality,nasTranscoded=entry?.let { nasChoices.of(it.id) }==true)
+        state.value=NowPlayingUiState(if(p.playerError!=null) Phase.Error else if(entry==null) Phase.Empty else Phase.Ready,entry,p.isPlaying || gapPending,p.playbackState==Player.STATE_BUFFERING,p.isCurrentMediaItemSeekable,p.duration.coerceAtLeast(0),p.shuffleModeEnabled,p.repeatMode,p.playbackParameters.speed,if(p.playerError!=null) state.value.error else null,audioFormat=quality,nasTranscoded=entry?.let { nasChoices.of(it.id) }==true,nasFailure=if(p.playerError!=null) state.value.nasFailure else null)
     }
     private fun item(entry: QueueEntry): MediaItem {
         val t=entry.track

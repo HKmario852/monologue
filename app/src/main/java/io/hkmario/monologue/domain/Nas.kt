@@ -174,4 +174,6 @@ class NasReach(private val now: () -> Long, private val trustMs: Long = 60_000, 
     /** A real request failed as unreachable: probe again next time. */
     fun forget() { lastAt=0 }
     fun reset() { last=null; lastAt=0; downAt=-1 }
+    /** The user asked (重試, or a tap on a song): probe now instead of failing fast; a trusted address stays trusted. */
+    fun retry() { downAt=-1 }
 }
