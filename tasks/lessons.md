@@ -58,3 +58,10 @@ Rules learned from the user's corrections in this project.
   those only when the post title says lyrics/translation.
 - Many translation posts name the anime, not the singer ("【歌詞中文翻譯】反逆のルルーシュ Colors"); the site searches
   titles, so "title 中文翻譯" finds them. artwork.php?sn=N and creationDetail.php?sn=N are the same post.
+- **The lint gate `grep -c "<issue "` never matched**: lint-results XML writes `<issue` followed by a newline, so it
+  printed 0 with 58 warnings present. Count with `grep -c "<issue"` or parse the XML, and compare against main.
+- **Never `svc wifi disable` on MuMu**: its adb runs over that network and goes offline. To make the NAS unreachable
+  use `MuMuManager.exe sh -v 2 -c "iptables -I OUTPUT 1 -d 192.168.0.7 -p tcp -j REJECT --reject-with tcp-reset"`
+  (root shell, not over adb) and delete the rule afterwards.
+- **A per-instance memo in a Media3 DataSource doesn't survive**: RoutedDataSource builds a new upstream chain on every
+  open, so per-song knowledge (e.g. "this server ignores Range") must live in a shared map keyed by URI.

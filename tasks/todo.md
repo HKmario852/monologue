@@ -413,3 +413,18 @@ on the label — deterministic, so every run looks the same.
 - Colors (FLOW): the user's 巴哈姆特 post is titled with the anime, not FLOW, and was buried in 70 pages of "Colors"
   results. Added "title 中文翻譯" (2 pages); short titles read only posts titled as lyrics/translations; Latin
   singer names match whole words. Live: all 9 library songs find the right translated post (Colors 22/22).
+
+## NAS music source via Jellyfin (review)
+- Branch `feature/nas-source` (24 commits on 070bace, not pushed). Design: docs/superpowers/specs/2026-12-22-nas-jellyfin-source-design.md;
+  plan: docs/superpowers/plans/2026-12-22-nas-jellyfin-source.md.
+- 雲端歌庫 picks Google Drive or NAS for 單曲／歌手／專輯; 資料夾 shows both. NAS: password or Quick Connect sign-in
+  (token encrypted, bound to the server's Id; password never stored), 主歌庫 + optional 後備, original stream on Wi-Fi,
+  320k on metered networks, original-file downloads, 連唔到 NAS state with fast failure. Plain http only to the
+  configured private/Tailscale NAS address, checked on every redirect hop.
+- Also fixed: a malformed-tag native abort (debug CheckJNI) crashed every launch; now at most once per file version.
+- Verified on MuMu signed in to the real NAS (345 MP3s): 133 unit + 79 device tests OK, live NAS tests 7/7, no crashes;
+  manual: switch libraries, play, download, NAS blocked (iptables) → 播放失敗：連唔到 NAS, banner + rows, downloaded
+  song plays, 重試 recovers; upgrade keeps the sign-in.
+- Pending: phone check (Tailscale + mobile data, 允許行動網絡串流 on → 已轉碼 320k, seek); pairing check once the FLAC
+  and MP3 libraries exist. Follow-ups: transcode double-request per open/seek, network-switch trust window, NAS cover
+  disk cache, single-flight probes, Drive disconnect stopping NAS downloads.
