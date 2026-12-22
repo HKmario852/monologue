@@ -37,4 +37,16 @@ class NativeReadGuardTest {
         val log=Memory(); log.mark("a|1")
         assertEquals(2,NativeReadGuard(log).run("a|2",clearOnReturn=false) { 2 })
     }
+    @Test fun attemptClearsMarkerOnNormalReturnAndIoFailure() {
+        val log=Memory(); val g=NativeReadGuard(log)
+        assertNull(g.attempt("k") { null }); assertFalse(log.has("k"))
+        try { g.attempt("k") { throw java.io.IOException("net") } } catch(_: java.io.IOException) {}
+        assertFalse(log.has("k"))
+    }
+    @Test fun attemptKeepsMarkerOnOtherFailureAndMarksBeforeRunning() {
+        val log=Memory(); var marked=false
+        try { g(log).attempt("k") { marked=log.has("k"); throw IllegalStateException("abort") } } catch(_: IllegalStateException) {}
+        assertTrue(marked); assertTrue(log.has("k"))
+    }
+    private fun g(log: AttemptLog)=NativeReadGuard(log)
 }

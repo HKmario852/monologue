@@ -32,4 +32,13 @@ class NativeReadGuard(val log: AttemptLog) {
         if(clearOnReturn) log.clear(key)
         return value
     }
+    /**
+     * Runs a read that the caller already knows has not been attempted: marks first, then clears the marker when the read
+     * returns or fails with an [java.io.IOException] (network, retryable). Only a process abort mid-read leaves it set.
+     */
+    inline fun <T> attempt(key: String, read: () -> T): T {
+        log.mark(key)
+        try { val value=read(); log.clear(key); return value }
+        catch(e: java.io.IOException) { log.clear(key); throw e }
+    }
 }

@@ -98,8 +98,8 @@ class DriveClient(private val context: Context, private val dao: MusicDao) {
         if(!needsTags(track)) return@withContext null
         val token=accessToken(); val key=attemptKey(track)
         // Network/auth failures are retryable, so only they release the marker; a native abort or other failure keeps it.
-        val outcome=try { readGuard.run(key,clearOnReturn=false) { Pair(readDriveTags(context,plain,token,track),Unit) } } catch(e: IOException) { readGuard.clear(key); throw e } ?: return@withContext null
-        val found=outcome.first
+        // The marker only survives a native abort mid-read: it is cleared on a normal return or a network failure, and `tagged` records success.
+        val found=readGuard.attempt(key) { readDriveTags(context,plain,token,track) }
         val latest=dao.track(track.id)
         val result=if(found!=null && latest!=null) latest.copy(title=found.title,artist=found.artist,album=found.album,durationMs=found.durationMs,artwork=found.artwork).also { dao.putTrack(it) }.model() else null
         tagged.edit().putString(track.id,track.remoteVersion).apply()

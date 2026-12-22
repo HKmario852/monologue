@@ -55,11 +55,21 @@ class MediaScanner(private val context: Context, private val dao: MusicDao, priv
                     else if(mime.startsWith("audio/")) {
                         val uri=DocumentsContract.buildDocumentUriUsingTree(tree,id)
                         val key="saf:$uri"; val old=dao.track(key)
+                        val size=c.getLong(3); val modified=c.getLong(4); val stem=name.substringBeforeLast('.').lowercase()
+                        // Unchanged file (same uri, size, mtime): reuse the cached row; no native read and no marker write.
+                        if(old!=null && old.uri==uri.toString() && old.bytes==size && old.addedMs==modified) {
+                            if(old.durationMs < minimum) continue
+                            audioByStem[stem]=key
+                            dao.putTrack(old.copy(folder=path,scanGeneration=generation))
+                            continue
+                        }
                         // A file whose native tag read aborted the process earlier (same uri, size and mtime) is listed by file name, untagged.
-                        val attempt="$uri|${c.getLong(3)}|${c.getLong(4)}"
+                        val attempt="$uri|$size|$modified"
                         if(readGuard.has(attempt)) {
-                            audioByStem[name.substringBeforeLast('.').lowercase()]=key
-                            dao.putTrack(TrackRow(key,name.substringBeforeLast('.'),old?.artist ?: "未知歌手",old?.album ?: "未知專輯",path,uri.toString(),old?.durationMs ?: 0,null,"Local",favorite=old?.favorite ?: false,bytes=c.getLong(3),mime=mime,scanGeneration=generation,addedMs=c.getLong(4)))
+                            val knownDuration=old?.durationMs ?: 0
+                            if(knownDuration < minimum) continue
+                            audioByStem[stem]=key
+                            dao.putTrack(TrackRow(key,name.substringBeforeLast('.'),old?.artist ?: "未知歌手",old?.album ?: "未知專輯",path,uri.toString(),knownDuration,null,"Local",favorite=old?.favorite ?: false,bytes=size,mime=mime,scanGeneration=generation,addedMs=modified))
                             continue
                         }
                         val retriever=MediaMetadataRetriever()
