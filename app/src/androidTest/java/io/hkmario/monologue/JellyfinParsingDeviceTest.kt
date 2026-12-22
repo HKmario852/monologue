@@ -46,16 +46,16 @@ class JellyfinParsingDeviceTest {
     @Test fun deviceNameIsHeaderSafe() {
         assertEquals("Pixel 8",nasDeviceName("Pixel 8")); assertEquals("Mi 10",nasDeviceName("M\"i \\10\u00e9")); assertEquals("Android",nasDeviceName("\u4e2d\u6587")); assertEquals("Android",nasDeviceName(null))
     }
-    /** Runs [block] against a client on a throwaway database, then restores the app's real sign-in, library ids and NAS addresses. */
+    /** Runs [block] against a client on a throwaway database, then restores the app's real sign-in (token, account, server), library ids and NAS addresses. */
     private fun withClient(block: suspend (JellyfinClient, MusicDao, SecretStore, SettingsRepository) -> Unit) = runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="qa-nas-${UUID.randomUUID()}.db"
         val db=Room.databaseBuilder(context,MusicDatabase::class.java,name).build()
         val secrets=SecretStore(context); val settings=SettingsRepository(context); val client=JellyfinClient(context,db.dao(),secrets,settings)
-        val token=secrets.get("jellyfin-token"); val user=secrets.get("jellyfin-user"); val ids=client.libraryIds
+        val token=secrets.get("jellyfin-token"); val user=secrets.get("jellyfin-user"); val server=secrets.get("jellyfin-server"); val ids=client.libraryIds
         val s=settings.snapshot(); val home=s.text("nasHome"); val away=s.text("nasAway")
         try { block(client,db.dao(),secrets,settings) } finally {
-            secrets.put("jellyfin-token",token); secrets.put("jellyfin-user",user); client.saveLibrary(ids)
+            secrets.put("jellyfin-token",token); secrets.put("jellyfin-user",user); secrets.put("jellyfin-server",server); client.saveLibrary(ids)
             settings.set("nasHome",home); settings.set("nasAway",away); client.refreshHosts()
             db.close(); context.deleteDatabase(name)
         }
