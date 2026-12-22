@@ -2,7 +2,10 @@ package io.hkmario.monologue
 
 import io.hkmario.monologue.cloud.NasHosts
 import io.hkmario.monologue.cloud.httpClient
+import io.hkmario.monologue.cloud.NoToken
 import io.hkmario.monologue.cloud.nasInterceptor
+import io.hkmario.monologue.cloud.nasOrigin
+import io.hkmario.monologue.cloud.nasTokenFor
 import okhttp3.Call
 import okhttp3.Connection
 import okhttp3.Interceptor
@@ -54,6 +57,19 @@ class NasInterceptorTest {
         assertEquals("MediaBrowser Token=\"t\"", chain.sent!!.header("Authorization"))
         assertTrue(chain.connectMs <= 5_000)
         assertEquals(0, forgotten)
+    }
+
+    @Test fun theTokenGoesOnlyToABoundAddressAndNeverToSignIn() {
+        val asked = mutableListOf<String>()
+        val bound = { origin: String -> asked += origin; origin=="http://192.168.0.7:8096" }
+        val stream = Request.Builder().url("http://192.168.0.7:8096/Audio/abc/stream?static=true").build()
+        assertEquals("t", nasTokenFor(stream, "t", bound))
+        assertNull(nasTokenFor(Request.Builder().url("http://192.168.0.8:8096/Items").build(), "t", bound))
+        assertNull(nasTokenFor(stream, null, bound))
+        // Signing in never sends the token of the server signed in to before.
+        assertNull(nasTokenFor(stream.newBuilder().url("http://192.168.0.7:8096/Users/AuthenticateByName").tag(NoToken::class.java, NoToken).build(), "t", bound))
+        assertEquals("https://nas.tail1234.ts.net:443", nasOrigin("https://nas.tail1234.ts.net"))
+        assertEquals("http://192.168.0.7:8096", nasOrigin("http://192.168.0.7:8096"))
     }
 
     @Test fun otherHostsAndCancelledCallsLeaveTheAddressAlone() {

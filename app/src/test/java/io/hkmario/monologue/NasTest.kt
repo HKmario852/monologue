@@ -235,6 +235,42 @@ class NasTest {
         assertEquals("jellyfin://a/image", keepNasLocalState(fresh, saved.copy(artwork = "jellyfin://a/image")).artwork)
     }
 
+    @Test fun theTokenOnlyGoesToTheServerThatIssuedIt() {
+        val saved = mutableListOf<String?>()
+        val b = NasServerBinding(null) { saved += it }
+        // Signed out: any Jellyfin may be signed in to; the token then belongs to the server probed there.
+        assertTrue(b.probed("http://192.168.0.7:8096", "home-id", signedIn = false))
+        b.signedIn("http://192.168.0.7:8096", reported = "ignored")
+        assertEquals("home-id", b.serverId); assertEquals(listOf<String?>("home-id"), saved)
+        assertTrue(b.mayCarryToken("http://192.168.0.7:8096"))
+        // Another Jellyfin (an edited or imported address, a café network with the same IP): unreachable, no token.
+        assertFalse(b.probed("https://attacker.example:443", "other-id", signedIn = true))
+        assertFalse(b.mayCarryToken("https://attacker.example:443"))
+        assertFalse(b.probed("http://192.168.0.7:8096", "other-id", signedIn = true))
+        assertFalse(b.mayCarryToken("http://192.168.0.7:8096"))
+        assertFalse("no Id is no match", b.probed("http://192.168.0.7:8096", null, signedIn = true))
+        // An address never probed gets no token either.
+        assertFalse(b.mayCarryToken("http://100.101.1.2:8096"))
+        assertTrue(b.probed("http://100.101.1.2:8096", "home-id", signedIn = true)); assertTrue(b.mayCarryToken("http://100.101.1.2:8096"))
+        b.signedOut(); assertNull(b.serverId); assertEquals(null, saved.last())
+    }
+
+    @Test fun anInstallSignedInBeforeServerIdsAdoptsTheFirstServerThatWorks() {
+        val saved = mutableListOf<String?>()
+        val b = NasServerBinding(null) { saved += it }
+        // Signed in, nothing saved yet: keep working (no forced sign-in) and adopt the server after a good call.
+        assertTrue(b.probed("http://192.168.0.7:8096", "home-id", signedIn = true))
+        assertTrue(b.mayCarryToken("http://192.168.0.7:8096")); assertTrue(saved.isEmpty())
+        b.worked("http://192.168.0.7:8096")
+        assertEquals("home-id", b.serverId); assertEquals(listOf<String?>("home-id"), saved)
+        assertFalse(b.probed("http://192.168.0.8:8096", "other-id", signedIn = true))
+        b.worked("http://192.168.0.7:8096"); assertEquals(1, saved.size)
+        // A saved Id is used from the start.
+        val restored = NasServerBinding("home-id") {}
+        assertFalse(restored.probed("http://192.168.0.7:8096", "other-id", signedIn = true))
+        assertTrue(restored.probed("http://192.168.0.7:8096", "home-id", signedIn = true))
+    }
+
     @Test fun anExplicitRetryEndsTheFailFastWindow() {
         var t = 5_000L; val r = NasReach({ t })
         r.allFailed(); assertTrue(r.isDown())

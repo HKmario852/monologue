@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.hkmario.monologue.cloud.NasUnreachable
+import io.hkmario.monologue.cloud.httpClient
 import io.hkmario.monologue.domain.*
 import io.hkmario.monologue.ui.AppViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.json.JSONObject
 import org.junit.runner.RunWith
 
 /** What the app knows about whether the NAS can be reached: from the player, and after an explicit retry. */
@@ -35,6 +37,17 @@ class NasReachDeviceTest {
             graph.playback.state.value=before.copy(phase=Phase.Error,error="播放失敗：連唔到 NAS",nasFailure=NasFailure.Unreachable)
             waitFor("rows show 連唔到 NAS") { !vm.state.value.nas.reachable }
         } finally { graph.playback.state.value=before; instrumentation.runOnMainSync { store.clear() } }
+    }
+
+    /** Live: needs the device signed in. The token is bound to the server that answers /System/Info/Public at the NAS address. */
+    @Test fun theTokenIsBoundToTheSignedInServer() = runBlocking {
+        assumeTrue(graph.nas.signedIn)
+        // An authenticated call: an install signed in before server Ids were saved adopts its server here, still signed in.
+        graph.nas.libraries()
+        assertTrue(graph.nas.signedIn)
+        val base=graph.nas.baseUrl()
+        val id=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { httpClient().build().newCall(okhttp3.Request.Builder().url("$base/System/Info/Public").build()).execute().use { JSONObject(it.body!!.string()).getString("Id") } }
+        assertEquals(id,graph.secrets.get("jellyfin-server"))
     }
 
     /** Live: needs the device signed in to the NAS. Points the home address at a dead private address, then back. */

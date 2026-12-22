@@ -41,7 +41,7 @@ class SecretStore(context: Context) {
         }.generateKey()
     }
     @Synchronized fun put(name: String, value: String?) {
-        require(name in setOf("listenbrainz", "lb-user", "spotify-token", "spotify-user", "spotify-pkce", "jellyfin-token", "jellyfin-user", "jellyfin-device"))
+        require(name in setOf("listenbrainz", "lb-user", "spotify-token", "spotify-user", "spotify-pkce", "jellyfin-token", "jellyfin-user", "jellyfin-device", "jellyfin-server"))
         val file = File(dir,name)
         if(value == null) { file.delete(); return }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key()) }

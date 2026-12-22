@@ -159,6 +159,33 @@ fun validNasAddress(input: String?): String? {
     return n.takeUnless { u.scheme=="http" && !isPrivateNasHost(u.host) }
 }
 
+/**
+ * Which Jellyfin server the token belongs to ([serverId], the Id from /System/Info/Public, kept with the token by
+ * [save]), and which addresses ("scheme://host:port") were last probed as that server. While signed in, an address
+ * answering as another server is not used and never gets the token: an edited or imported address, or another
+ * Jellyfin at the same private address on someone else's network. An install signed in before Ids were saved keeps
+ * working and adopts the server of its first call that worked with the token.
+ */
+class NasServerBinding(saved: String?, private val save: (String?) -> Unit) {
+    @Volatile var serverId: String? = saved; private set
+    /** Origin -> Id its last accepted probe answered with ("" when it gave none). */
+    private val probedAs = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** A probe of [origin] answered as server [found]: whether to use that address. Any server while signed out (there is no token to leak). */
+    fun probed(origin: String, found: String?, signedIn: Boolean): Boolean {
+        val bound = serverId
+        val ok = !signedIn || bound==null || found==bound
+        if(ok) probedAs[origin] = found.orEmpty() else probedAs.remove(origin)
+        return ok
+    }
+    /** Whether a request to [origin] may carry the token: only after a probe there matched the token's server. */
+    fun mayCarryToken(origin: String): Boolean = probedAs[origin]?.let { found -> serverId.let { it==null || it==found } } ?: false
+    /** Signed in at [origin]: the new token belongs to the server probed there (or the one the sign-in [reported]). */
+    fun signedIn(origin: String, reported: String?) { serverId = probedAs[origin]?.ifEmpty { null } ?: reported; save(serverId) }
+    /** A call with the token worked at [origin]: adopts its server when none is saved yet. */
+    fun worked(origin: String) { if(serverId==null) probedAs[origin]?.ifEmpty { null }?.let { serverId = it; save(it) } }
+    fun signedOut() { serverId = null; save(null) }
+}
+
 /** Which NAS address worked lately: trusted for [trustMs] without probing; after every address failed, calls fail fast for [downMs]. */
 class NasReach(private val now: () -> Long, private val trustMs: Long = 60_000, private val downMs: Long = 30_000) {
     @Volatile private var last: String? = null
