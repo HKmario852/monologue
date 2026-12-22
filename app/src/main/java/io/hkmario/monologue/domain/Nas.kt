@@ -64,10 +64,34 @@ fun nasCacheKey(itemId: String, metered: Boolean): String = "nas:$itemId:" + if(
 fun jellyfinAuthorization(device: String, deviceId: String, version: String, token: String?): String =
     "MediaBrowser Client=\"Monologue\", Device=\"$device\", DeviceId=\"$deviceId\", Version=\"$version\"" + if(token!=null) ", Token=\"$token\"" else ""
 
-fun nasFailure(httpCode: Int?): NasFailure = when(httpCode) { null -> NasFailure.Unreachable; 401, 403 -> NasFailure.SignIn; else -> NasFailure.Server }
+fun nasFailure(httpCode: Int?): NasFailure = when(httpCode) { null -> NasFailure.Unreachable; 401 -> NasFailure.SignIn; else -> NasFailure.Server }
 
 fun inCloudLibrary(track: Track, mode: String, driveIds: Set<String>, nasIds: Set<String>): Boolean = when(track.source) {
     Source.Drive -> mode=="drive" && track.id in driveIds
     Source.Nas -> mode=="nas" && track.id in nasIds
     else -> true
+}
+
+/** A stored or typed address ready to use: normalized, and plain http only for a private or Tailscale host; null otherwise. */
+fun validNasAddress(input: String?): String? {
+    val n = normalizeNasAddress(input.orEmpty()) ?: return null
+    val u = runCatching { URI(n) }.getOrNull() ?: return null
+    return n.takeUnless { u.scheme=="http" && !isPrivateNasHost(u.host) }
+}
+
+/** Which NAS address worked lately: trusted for [trustMs] without probing; after every address failed, calls fail fast for [downMs]. */
+class NasReach(private val now: () -> Long, private val trustMs: Long = 60_000, private val downMs: Long = 30_000) {
+    @Volatile private var last: String? = null
+    @Volatile private var lastAt = 0L
+    @Volatile private var downAt = -1L
+    /** Last address that worked, even when its trust has expired; only used to order the next probe. */
+    val lastWorking: String? get() = last
+    /** The address to use without probing, or null when it has to be probed. */
+    fun trusted(): String? = last?.takeIf { now()-lastAt < trustMs }
+    fun isDown(): Boolean = downAt>=0 && now()-downAt < downMs
+    fun worked(address: String) { last=address; lastAt=now(); downAt=-1 }
+    fun allFailed() { last=null; downAt=now() }
+    /** A real request failed as unreachable: probe again next time. */
+    fun forget() { lastAt=0 }
+    fun reset() { last=null; lastAt=0; downAt=-1 }
 }

@@ -76,7 +76,7 @@ class NasTest {
     @Test fun classifiesFailures() {
         assertEquals(NasFailure.Unreachable, nasFailure(null))
         assertEquals(NasFailure.SignIn, nasFailure(401))
-        assertEquals(NasFailure.SignIn, nasFailure(403))
+        assertEquals(NasFailure.Server, nasFailure(403))
         assertEquals(NasFailure.Server, nasFailure(500))
     }
 
@@ -93,5 +93,28 @@ class NasTest {
     @Test fun authorizationHeaderShape() {
         assertEquals("MediaBrowser Client=\"Monologue\", Device=\"Pixel\", DeviceId=\"d1\", Version=\"0.5.0\", Token=\"t\"", jellyfinAuthorization("Pixel", "d1", "0.5.0", "t"))
         assertEquals("MediaBrowser Client=\"Monologue\", Device=\"Pixel\", DeviceId=\"d1\", Version=\"0.5.0\"", jellyfinAuthorization("Pixel", "d1", "0.5.0", null))
+    }
+
+    @Test fun storedAddressesAreRevalidated() {
+        assertNull(validNasAddress("http://example.com"))
+        assertNull(validNasAddress("ftp://192.168.0.7"))
+        assertEquals("http://192.168.0.7:8096", validNasAddress("192.168.0.7:8096"))
+        assertEquals("https://example.com", validNasAddress("https://example.com/web/"))
+        assertNull(validNasAddress(null))
+    }
+
+    @Test fun reachSkipsProbeWithinTtl() {
+        var t = 1_000L; val r = NasReach({ t })
+        assertNull(r.trusted()); r.worked("http://a"); t += 59_000
+        assertEquals("http://a", r.trusted()); t += 2_000
+        assertNull(r.trusted()); assertEquals("http://a", r.lastWorking)
+        r.worked("http://a"); r.forget(); assertNull(r.trusted())
+    }
+
+    @Test fun reachFailsFastWhileDown() {
+        var t = 5_000L; val r = NasReach({ t })
+        assertFalse(r.isDown()); r.allFailed(); assertTrue(r.isDown()); t += 29_000
+        assertTrue(r.isDown()); t += 2_000
+        assertFalse(r.isDown()); r.allFailed(); r.worked("http://b"); assertFalse(r.isDown())
     }
 }

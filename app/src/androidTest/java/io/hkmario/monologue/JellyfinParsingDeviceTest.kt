@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.hkmario.monologue.cloud.JellyfinClient
+import io.hkmario.monologue.cloud.NasHosts
 import io.hkmario.monologue.cloud.jellyfinTrack
 import io.hkmario.monologue.cloud.nasDeviceName
 import io.hkmario.monologue.data.*
@@ -45,18 +46,31 @@ class JellyfinParsingDeviceTest {
     @Test fun deviceNameIsHeaderSafe() {
         assertEquals("Pixel 8",nasDeviceName("Pixel 8")); assertEquals("Mi 10",nasDeviceName("M\"i \\10\u00e9")); assertEquals("Android",nasDeviceName("\u4e2d\u6587")); assertEquals("Android",nasDeviceName(null))
     }
-    @Test fun unauthorizedKeepsIndex() = runBlocking {
+    /** Runs [block] against a client on a throwaway database, then restores the app's real sign-in, library ids and NAS addresses. */
+    private fun withClient(block: suspend (JellyfinClient, MusicDao, SecretStore, SettingsRepository) -> Unit) = runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val name="qa-nas-${UUID.randomUUID()}.db"
         val db=Room.databaseBuilder(context,MusicDatabase::class.java,name).build()
-        try {
-            val secrets=SecretStore(context); val client=JellyfinClient(context,db.dao(),secrets,SettingsRepository(context))
-            db.dao().putTrack(Track("nas:keep","Kept",uri="jellyfin://keep",source=Source.Nas).row(1))
-            secrets.put("jellyfin-token","test-token"); assertTrue(client.signedIn)
-            client.saveLibrary(setOf("nas:keep")); assertEquals(setOf("nas:keep"),client.libraryIds)
-            client.signOut()
-            assertFalse(client.signedIn); assertNull(secrets.get("jellyfin-token"))
-            assertEquals(listOf("nas:keep"),db.dao().tracks().map { it.id })
-        } finally { db.close(); context.deleteDatabase(name) }
+        val secrets=SecretStore(context); val settings=SettingsRepository(context); val client=JellyfinClient(context,db.dao(),secrets,settings)
+        val token=secrets.get("jellyfin-token"); val user=secrets.get("jellyfin-user"); val ids=client.libraryIds
+        val s=settings.snapshot(); val home=s.text("nasHome"); val away=s.text("nasAway")
+        try { block(client,db.dao(),secrets,settings) } finally {
+            secrets.put("jellyfin-token",token); secrets.put("jellyfin-user",user); client.saveLibrary(ids)
+            settings.set("nasHome",home); settings.set("nasAway",away); client.refreshHosts()
+            db.close(); context.deleteDatabase(name)
+        }
+    }
+    @Test fun unauthorizedKeepsIndex() = withClient { client,dao,secrets,_ ->
+        dao.putTrack(Track("nas:keep","Kept",uri="jellyfin://keep",source=Source.Nas).row(1))
+        secrets.put("jellyfin-token","test-token"); assertTrue(client.signedIn)
+        client.saveLibrary(setOf("nas:keep")); assertEquals(setOf("nas:keep"),client.libraryIds)
+        client.signOut()
+        assertFalse(client.signedIn); assertNull(secrets.get("jellyfin-token"))
+        assertEquals(listOf("nas:keep"),dao.tracks().map { it.id })
+    }
+    @Test fun storedPublicHttpAddressIsIgnored() = withClient { client,_,_,settings ->
+        settings.set("nasHome","192.168.0.7:8096"); settings.set("nasAway","http://example.com")
+        client.refreshHosts()
+        assertEquals(setOf("192.168.0.7"),NasHosts.hosts)
     }
 }
