@@ -113,6 +113,35 @@ class NasTest {
         assertEquals(true, choices.of("e3"))
     }
 
+    @Test fun qualityIsChosenAgainWhenASongPlaysAgain() {
+        val choices = NasStreamChoices()
+        assertFalse(choices.choose("e1") { false })                      // played on Wi-Fi
+        choices.keepOnly(nasChoicesInUse(sequenceOf("e2" to 200_000L), 30_000))   // moved on to the next song
+        choices.keepOnly(nasChoicesInUse(sequenceOf("e1" to 200_000L), 30_000))   // 上一首 / repeat-all back to it
+        assertTrue(choices.choose("e1") { true })                        // now on mobile data: transcoded
+        // Repeat-one: the same entry stays current, so it keeps the stream it started with.
+        choices.keepOnly(nasChoicesInUse(sequenceOf("e1" to 200_000L, "e2" to 200_000L), 30_000))
+        assertTrue(choices.choose("e1") { false })
+    }
+
+    @Test fun choicesInUseCoverWhatThePlayerMayHaveOpened() {
+        // The current song, the next one, and later ones while the songs before them fit in the 30 s buffer.
+        assertEquals(setOf("a", "b", "c", "d"), nasChoicesInUse(sequenceOf("a" to 200_000L, "b" to 10_000L, "c" to 15_000L, "d" to 10_000L, "e" to 5_000L), 30_000))
+        assertEquals(setOf("a", "b"), nasChoicesInUse(sequenceOf("a" to 1L, "b" to 200_000L, "c" to 1L), 30_000))
+        assertEquals(emptySet<String>(), nasChoicesInUse(emptySequence(), 30_000))
+        // Only as much of the play order is read as needed (a whole library can be queued).
+        var read = 0
+        nasChoicesInUse(generateSequence(0) { it + 1 }.map { read++; "e$it" to 200_000L }, 30_000)
+        assertEquals(3, read)
+    }
+
+    @Test fun meteredIsNotReadWhileHoldingTheLock() {
+        val choices = NasStreamChoices()
+        var heldDuringRead = true
+        choices.choose("e1") { heldDuringRead = Thread.holdsLock(choices); false }
+        assertFalse(heldDuringRead)
+    }
+
     @Test fun streamUrlsAreEncodedForJellyfin() {
         val t = nasStreamPath("abc", true, "u1", "d-1")
         assertEquals("Audio/abc/universal?UserId=u1&DeviceId=d-1&Container=mp3%2Caac%2Cm4a%7Caac&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&MaxStreamingBitrate=320000", t)

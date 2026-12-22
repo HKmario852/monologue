@@ -107,14 +107,14 @@ class NasPlaybackDeviceTest {
         assertEquals(listOf("remote","remote","local"),opened)
     }
 
-    @Test fun nasUrlsAreNotRememberedByTheCache() {
+    @Test fun resolverReportsTheJellyfinUriInsteadOfTheAddress() {
         val asked=mutableListOf<NasStreamRef>()
         val resolver=StreamResolver({ asked+=it; Uri.parse("http://192.168.0.7:8096/Audio/${it.itemId}/stream?static=true") },{ it })
         val spec=resolver.resolveDataSpec(DataSpec.Builder().setUri("jellyfin://abc?q=original").setKey("nas:abc:v1").build())
         assertEquals("http://192.168.0.7:8096/Audio/abc/stream?static=true",spec.uri.toString())
         assertEquals("nas:abc:v1",spec.key)
         assertEquals(listOf(NasStreamRef("abc",metered=false)),asked)
-        // The cache stores the reported URI for the next open: the jellyfin:// one, not the home or away address.
+        // CacheDataSource stores the URI a source reports for later opens: report jellyfin://, not the home or away address.
         assertEquals("jellyfin://abc?q=original",resolver.resolveReportedUri(spec.uri).toString())
         val other=resolver.resolveDataSpec(DataSpec(Uri.parse("https://example.com/a.mp3")))
         assertEquals("https://example.com/a.mp3",resolver.resolveReportedUri(other.uri).toString())

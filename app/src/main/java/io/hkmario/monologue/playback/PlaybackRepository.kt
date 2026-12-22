@@ -165,7 +165,7 @@ class PlaybackRepository(private val graph: AppGraph) {
             publish()
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            sample(); closeSegment()
+            sample(); closeSegment(); keepNasChoices()
             val wasId=queue.value.currentId
             val deferred=entries.firstOrNull { it.id==wasId && it.removeAfterPlaying }
             if(sleep.value.endOfTrack && measuredTrack!=null && reason!=Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) { player?.pause(); setSleep(0) }
@@ -252,6 +252,15 @@ class PlaybackRepository(private val graph: AppGraph) {
             val payload=JSONObject().put("listened_at",instanceStart/1000).put("track_metadata",JSONObject().put("track_name",track.title).put("artist_name",track.artist).put("release_name",track.album).put("additional_info",JSONObject().put("submission_client","monologue").put("submission_client_version",BuildConfig.VERSION_NAME).put("duration_ms",duration.coerceAtLeast(0))))
             writes.trySend { graph.db.dao().enqueueListen(OutboxRow(currentInstance,owner,payload.toString(),System.currentTimeMillis())); WorkScheduler.sync(graph.context) }
         }
+    }
+    /** Forgets the NAS quality of songs no longer playing or loading, so a song played again chooses again (see NasStreamChoices). */
+    private fun keepNasChoices() {
+        val p=player ?: return; val timeline=p.currentTimeline
+        if(timeline.isEmpty) { nasChoices.keepOnly(emptySet()); return }
+        val durations=entries.associate { it.id to it.track.durationMs }; val seen=HashSet<Int>()
+        val order=generateSequence(p.currentMediaItemIndex) { timeline.getNextWindowIndex(it,p.repeatMode,p.shuffleModeEnabled).takeIf { n -> n!=C.INDEX_UNSET } }
+            .takeWhile { seen.add(it) }.map { val id=p.getMediaItemAt(it).mediaId; id to (durations[id] ?: 0L) }
+        nasChoices.keepOnly(nasChoicesInUse(order,PLAYER_MAX_BUFFER_MS))
     }
     private fun publish() {
         val p=player ?: return

@@ -1,0 +1,70 @@
+package io.hkmario.monologue
+
+import io.hkmario.monologue.cloud.NasHosts
+import io.hkmario.monologue.cloud.httpClient
+import io.hkmario.monologue.cloud.nasInterceptor
+import okhttp3.Call
+import okhttp3.Connection
+import okhttp3.Interceptor
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** NAS requests carry the Jellyfin header, give up connecting quickly, and a failure makes the next request probe again. */
+class NasInterceptorTest {
+    private class Chain(private val req: Request, private val fail: Boolean, private val call: Call = httpClient().build().newCall(req)): Interceptor.Chain {
+        var sent: Request? = null
+        var connectMs = 20_000
+        override fun request() = req
+        override fun proceed(request: Request): Response {
+            sent = request
+            if(fail) throw IOException("connect timed out")
+            return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK").build()
+        }
+        override fun connection(): Connection? = null
+        override fun call(): Call = call
+        override fun connectTimeoutMillis() = connectMs
+        override fun withConnectTimeout(timeout: Int, unit: TimeUnit) = also { connectMs = unit.toMillis(timeout.toLong()).toInt() }
+        override fun readTimeoutMillis() = 0
+        override fun withReadTimeout(timeout: Int, unit: TimeUnit) = this
+        override fun writeTimeoutMillis() = 0
+        override fun withWriteTimeout(timeout: Int, unit: TimeUnit) = this
+    }
+    private var forgotten = 0
+    private val interceptor = nasInterceptor({ "MediaBrowser Token=\"t\"" }) { forgotten++ }
+    @After fun clear() { NasHosts.hosts = emptySet() }
+
+    @Test fun aFailedNasRequestForgetsTheAddress() {
+        NasHosts.hosts = setOf("192.168.0.7")
+        val chain = Chain(Request.Builder().url("http://192.168.0.7:8096/Audio/abc/stream?static=true").build(), fail = true)
+        assertThrows(IOException::class.java) { interceptor.intercept(chain) }
+        assertEquals(1, forgotten)
+        assertTrue(chain.connectMs <= 5_000)
+    }
+
+    @Test fun aNasRequestCarriesTheHeaderAndAShortConnectTimeout() {
+        NasHosts.hosts = setOf("192.168.0.7")
+        val chain = Chain(Request.Builder().url("http://192.168.0.7:8096/Items/abc/Images/Primary?maxWidth=600").build(), fail = false)
+        assertEquals(200, interceptor.intercept(chain).code)
+        assertEquals("MediaBrowser Token=\"t\"", chain.sent!!.header("Authorization"))
+        assertTrue(chain.connectMs <= 5_000)
+        assertEquals(0, forgotten)
+    }
+
+    @Test fun otherHostsAndCancelledCallsLeaveTheAddressAlone() {
+        NasHosts.hosts = setOf("192.168.0.7")
+        val other = Chain(Request.Builder().url("https://www.googleapis.com/drive/v3/files/x?alt=media").build(), fail = true)
+        assertThrows(IOException::class.java) { interceptor.intercept(other) }
+        assertNull(other.sent!!.header("Authorization")); assertEquals(20_000, other.connectMs)
+        // Skipping a song cancels its request: that says nothing about the NAS.
+        val request = Request.Builder().url("http://192.168.0.7:8096/Audio/abc/stream?static=true").build()
+        val call = httpClient().build().newCall(request).also { it.cancel() }
+        assertThrows(IOException::class.java) { interceptor.intercept(Chain(request, fail = true, call = call)) }
+        assertEquals(0, forgotten)
+    }
+}

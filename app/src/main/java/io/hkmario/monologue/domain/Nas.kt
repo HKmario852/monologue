@@ -90,13 +90,33 @@ fun nasImageId(uri: String): String? = uri.takeIf { it.startsWith("jellyfin://")
 fun nasImagePath(itemId: String): String = "Items/${encoded(itemId)}/Images/Primary?maxWidth=600"
 
 /**
- * The quality each queued song streams at (true: 320k transcode), chosen the first time it opens and then kept, so a
- * seek or a retry after Wi-Fi gave way to mobile data reads the same stream; the next song gets a fresh choice.
+ * The quality each queued song streams at (true: 320k transcode), chosen the first time it opens and kept while it
+ * plays, so a seek or a retry after Wi-Fi gave way to mobile data reads the same stream. On every song change the
+ * player keeps only the choices still in use ([keepOnly] with [nasChoicesInUse]), so a song played again chooses again.
  */
 class NasStreamChoices(private val max: Int = 256) {
     private val chosen = LinkedHashMap<String, Boolean>()
-    @Synchronized fun choose(entry: String, metered: () -> Boolean): Boolean = chosen[entry] ?: metered().also { chosen[entry] = it; if(chosen.size>max) chosen.remove(chosen.keys.first()) }
+    fun choose(entry: String, metered: () -> Boolean): Boolean {
+        of(entry)?.let { return it }
+        val fresh = metered()   // a Binder call: read outside the lock that publish() on the main thread takes
+        return synchronized(this) { chosen[entry] ?: fresh.also { chosen[entry] = it; if(chosen.size>max) chosen.remove(chosen.keys.first()) } }
+    }
     @Synchronized fun of(entry: String): Boolean? = chosen[entry]
+    @Synchronized fun keepOnly(entries: Set<String>) { chosen.keys.retainAll(entries) }
+}
+
+/**
+ * Queue entries whose stream the player may have open, from [order] (entry and duration, the current song first,
+ * then the play order): the current song, the next one, and later ones while the songs before them fit in the
+ * player's buffer of [bufferMs]. Reads only as much of [order] as it needs.
+ */
+fun nasChoicesInUse(order: Sequence<Pair<String, Long>>, bufferMs: Long): Set<String> {
+    val keep = mutableSetOf<String>(); var ahead = 0L
+    for((i, song) in order.withIndex()) {
+        if(ahead>=bufferMs) break
+        keep += song.first; if(i>0) ahead += song.second
+    }
+    return keep
 }
 
 fun jellyfinAuthorization(device: String, deviceId: String, version: String, token: String?): String =

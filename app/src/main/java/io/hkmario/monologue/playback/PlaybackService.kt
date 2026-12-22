@@ -13,6 +13,9 @@ import io.hkmario.monologue.*
 import io.hkmario.monologue.data.*
 import kotlinx.coroutines.*
 
+/** How far ahead the player loads; NAS quality choices for songs within it are kept (see PlaybackRepository.keepNasChoices). */
+const val PLAYER_MAX_BUFFER_MS=30_000L
+
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 class PlaybackService: MediaSessionService() {
     private var session: MediaSession?=null
@@ -39,7 +42,7 @@ class PlaybackService: MediaSessionService() {
             // 上一首 always goes to the previous song (in the app, the notification and on headphones), never back to the start.
             .setMaxSeekToPreviousPositionMs(Long.MAX_VALUE)
             // Keep 20–30 s ahead rather than Media3's 50 s: enough to ride out a weak signal, and less wasted on a skip.
-            .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(20_000,30_000,2_500,5_000).build()).build()
+            .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(20_000,PLAYER_MAX_BUFFER_MS.toInt(),2_500,5_000).build()).build()
         player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true)
         player.setHandleAudioBecomingNoisy(true)
         player.setWakeMode(C.WAKE_MODE_NETWORK)

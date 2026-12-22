@@ -38,6 +38,18 @@ internal fun jellyfinTrack(item: JSONObject, libraryId: String, old: Track?): Na
     return NasItem(track,ids?.text("MusicBrainzTrack") ?: ids?.text("MusicBrainzRecording"))
 }
 
+/**
+ * Adds the Jellyfin header to requests for the NAS hosts only, with a 5 s connect timeout so a dead home or away
+ * address fails in seconds rather than the client's usual 20. A NAS request that fails (not one cancelled, as when a
+ * song is skipped) calls [unreachable], so the next request probes the addresses again instead of trusting this one.
+ */
+internal fun nasInterceptor(authorization: () -> String, unreachable: () -> Unit) = Interceptor { chain ->
+    val request=chain.request()
+    if(request.url.host !in NasHosts.hosts) return@Interceptor chain.proceed(request)
+    try { chain.withConnectTimeout(5,TimeUnit.SECONDS).proceed(request.newBuilder().header("Authorization",authorization()).build()) }
+    catch(e: IOException) { if(!chain.call().isCanceled()) unreachable(); throw e }
+}
+
 class JellyfinClient(private val context: Context, private val dao: MusicDao, private val secrets: SecretStore, private val settings: SettingsRepository) {
     private val json="application/json".toMediaType()
     private val prefs=context.getSharedPreferences("nas-library",Context.MODE_PRIVATE)
@@ -54,14 +66,12 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
     /** Track IDs shown in 媒體庫 after preferMain, remembered so they appear before the NAS is reached on the next launch. */
     @Volatile var libraryIds: Set<String> = prefs.getStringSet("ids",emptySet())!!.toSet(); private set
     fun saveLibrary(ids: Set<String>) { libraryIds=ids; prefs.edit().putStringSet("ids",ids).apply() }
-    val authInterceptor=Interceptor { chain ->
-        val request=chain.request()
-        if(request.url.host in NasHosts.hosts) { loaded; chain.proceed(request.newBuilder().header("Authorization",jellyfinAuthorization(device,deviceId,BuildConfig.VERSION_NAME,token)).build()) } else chain.proceed(request)
-    }
+    private val reach=NasReach(System::currentTimeMillis)
+    /** Also on the player's streaming client, so a stream or cover that fails makes the next request probe again. */
+    val authInterceptor=nasInterceptor({ loaded; jellyfinAuthorization(device,deviceId,BuildConfig.VERSION_NAME,token) }) { reach.forget() }
     private val plain=httpClient().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).addInterceptor(authInterceptor).build()
     /** No auth interceptor: /System/Info/Public needs no token, and a probe must never carry it. */
     private val probe=httpClient().connectTimeout(2,TimeUnit.SECONDS).callTimeout(2,TimeUnit.SECONDS).build()
-    private val reach=NasReach(System::currentTimeMillis)
     init { CoroutineScope(SupervisorJob()+Dispatchers.IO).launch { runCatching { refreshHosts() } } }
     private fun hostOf(address: String) = runCatching { java.net.URI(address).host }.getOrNull()
     /** Saved addresses are re-checked on every read, so an imported setting can't enable plain http to a public host. */
@@ -143,7 +153,7 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
         val visible=preferMain(main,fallback).map { it.id }.toSet()
         saveLibrary(visible); return visible.size
     }
-    suspend fun streamUri(itemId: String, metered: Boolean): Uri { val base=baseUrl(); loaded; return Uri.parse("$base/"+nasStreamPath(itemId,metered,userId,deviceId)) }
+    suspend fun streamUri(itemId: String, metered: Boolean): Uri { if(!signedIn) throw NasSignInNeeded(); val base=baseUrl(); return Uri.parse("$base/"+nasStreamPath(itemId,metered,userId,deviceId)) }
     /** The cover of [itemId] (jellyfin://<id>/image), at most 600 px wide. */
     suspend fun image(itemId: String): ByteArray = send(Request.Builder().url("${baseUrl()}/"+nasImagePath(itemId)).build()) { it.body?.bytes() ?: ByteArray(0) }
     suspend fun version(trackId: String): String {
