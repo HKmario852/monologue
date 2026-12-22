@@ -120,7 +120,7 @@ Monologue today plays phone files, Google Drive, and online sources. The goal is
   1. The same MusicBrainz recording/track ID in `ProviderIds`.
   2. The same normalized title and artist (existing `normalize`, exact match only, no fuzzy matching).
 
-  **Open dependency, Mario to decide:** the MP3s have YouTube titles and probably no MusicBrainz IDs, so key 1 only works if the FLAC pipeline writes the matched recording ID into each MP3's tags. That is a tag-only edit; the audio is untouched. Without it, most pairs won't be found and those songs will appear twice in the main library.
+  **Decided (Mario, 2026-12-22):** the FLAC pipeline (the "NAS music storage setup" session) writes the matched MusicBrainz recording ID into each paired MP3's tags. It uses the same tag the FLAC carries, so Jellyfin exposes both in `ProviderIds`. This is a tag-only edit; the audio is untouched. Key 2 remains as a fallback for MP3s the pipeline didn't match.
 - Unpaired fallback songs appear in the main library as normal songs.
 
 ### Main-library setting (decided)
