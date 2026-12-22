@@ -15,6 +15,8 @@ Google 短效存取權杖只留記憶體。ListenBrainz Token 以 Android Keysto
 
 關閉同步停止新上傳；不會刪除 ListenBrainz 伺服器既有歷史。斷開帳號可選擇保留或刪除該帳號 outbox；重新連接另一帳號不會把原帳號佇列混入新帳號。
 
+NAS（Jellyfin）只會在你輸入地址並登入後才連線，只連到你設定的家中或外出地址。登入後只保存 Jellyfin 發出的登入 Token（Android Keystore 加密，放在 noBackupFilesDir），不保存密碼；Quick Connect 只顯示一組代碼，由你在 Jellyfin 批准。Token 不會出現在網址、診斷或設定匯出。純 http 只用於你設定的私人網絡或 Tailscale NAS 地址，其他地址必須用 https。登出只清除登入，永久下載會保留。
+
 統計 CSV 包含媒體穩定 ID；設定／播放清單匯出可能含使用者配置的資料夾 ID、名稱與本機媒體 ID，應視為個人資料。兩者不包含 Token。診斷只含版本、Android API、總數和播放狀態，排除帳號、曲名、URI 及私人路徑。
 
 清除串流快取不會刪除永久下载。本機索引清除不會刪除原始音訊。刪除永久下載、清除統計、還原偏好為分開操作。永久下載存在 App 私人內部／外置目錄；解除安裝會移除這些資料。此版本沒有雲端備份音訊功能。

@@ -153,10 +153,10 @@ internal val SerifItalic=androidx.compose.ui.text.TextStyle(fontFamily=androidx.
     HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
 }
 
-private fun formatLabel(mime: String)=when(mime.substringAfter('/').substringBefore(';').lowercase()) {
+internal fun formatLabel(mime: String)=when(mime.substringAfter('/').substringBefore(';').lowercase()) {
     "mpeg","mp3"->"MP3";"flac","x-flac"->"FLAC";"mp4","x-m4a","m4a","aac"->"AAC";"ogg","vorbis"->"OGG";"opus"->"OPUS";"wav","x-wav"->"WAV";else->"音訊"
 }
-private fun sizeLabel(bytes: Long)=if(bytes>=1_000_000_000) "%.1f GB".format(bytes/1_000_000_000.0) else "%.0f MB".format(bytes/1_000_000.0)
+internal fun sizeLabel(bytes: Long)=if(bytes>=1_000_000_000) "%.1f GB".format(bytes/1_000_000_000.0) else "%.0f MB".format(bytes/1_000_000.0)
 
 /** Connected (and i-d disconnected) library: compact header, search with sort beside it, album-style rows. */
 @Composable private fun DriveLibrary(state: DriveLibraryUiState,settings: AppSettingsUiState,downloads: DownloadManagerUiState,onEvent: (UiEvent)->Unit,onDownloads: ()->Unit,onMore: (Track)->Unit,openSettings: ()->Unit) {
@@ -273,7 +273,8 @@ private val sortLabels=linkedMapOf("name" to "名稱 A–Z","nameDesc" to "名�
 private val sortLabelsReversed=mapOf("sizeAsc" to "大小，由小至大","addedAsc" to "加入時間，由舊至新")
 private fun driveSortLabel(id: String)=sortLabels[id] ?: sortLabelsReversed[id] ?: "名稱 A–Z"
 
-@Composable private fun DriveTrackRow(number: Int,t: Track,albumView: Boolean,job: DownloadItem?,offline: Boolean,onEvent: (UiEvent)->Unit,onMore: (Track)->Unit) {
+/** [offline]: the song can't be streamed now; [reason] is then shown in place of its details. Shared by the NAS list. */
+@Composable internal fun DriveTrackRow(number: Int,t: Track,albumView: Boolean,job: DownloadItem?,offline: Boolean,onEvent: (UiEvent)->Unit,onMore: (Track)->Unit,reason: String="需重新登入") {
     val saved=t.offlinePath!=null
     val playable=saved || !offline
     val downloading=job?.status==DownloadStatus.Downloading
@@ -284,7 +285,7 @@ private fun driveSortLabel(id: String)=sortLabels[id] ?: sortLabelsReversed[id] 
         Column(Modifier.weight(1f)) {
             Text(t.title,style=MaterialTheme.typography.titleMedium.copy(fontFamily=androidx.compose.ui.text.font.FontFamily.Serif,fontSize=19.sp,fontWeight=FontWeight.SemiBold),color=Ink,maxLines=1,overflow=TextOverflow.Ellipsis)
             if(downloading) LinearProgressIndicator(progress={pct/100f},modifier=Modifier.fillMaxWidth(.85f).padding(top=10.dp).height(3.dp),color=Accent,trackColor=MaterialTheme.colorScheme.outlineVariant,drawStopIndicator={})
-            else Text(listOfNotNull(if(albumView) null else t.artist,if(t.durationMs>0) formatTime(t.durationMs) else null,formatLabel(t.mime),if(!playable) "需重新登入" else null).joinToString(" · "),Modifier.padding(top=2.dp),style=MaterialTheme.typography.bodyMedium,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+            else Text(listOfNotNull(if(albumView) null else t.artist,if(t.durationMs>0) formatTime(t.durationMs) else null,formatLabel(t.mime),if(!playable) reason else null).joinToString(" · "),Modifier.padding(top=2.dp),style=MaterialTheme.typography.bodyMedium,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
         }
         val (label,color)=when {
             downloading -> "$pct%" to Accent

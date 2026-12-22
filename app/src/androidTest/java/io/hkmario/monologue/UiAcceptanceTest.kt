@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -191,6 +192,55 @@ class UiAcceptanceTest {
             kotlinx.coroutines.runBlocking {graph.settings.set("cloudLibrary",mode ?: "drive")}
             QaFixtureCleanup().removeOnlyKnownInstrumentationFixtures()
         }
+    }
+    @Test fun nasFormRefusesPublicHttp() {
+        val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val app=instrumentation.targetContext.applicationContext as MonologueApp
+        val graph=app.graph
+        val before=kotlinx.coroutines.runBlocking {graph.settings.snapshot()}
+        val home=before.text("nasHome");val away=before.text("nasAway")
+        val store=androidx.lifecycle.ViewModelStore();lateinit var vm: AppViewModel
+        try {
+            instrumentation.runOnMainSync {vm=androidx.lifecycle.ViewModelProvider(store,androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app))[AppViewModel::class.java]}
+            compose.setContent {MonologueTheme {val s by vm.state.collectAsState();NasScreen(s.nas,s.settings,s.downloads,vm::dispatch,{},{})}}
+            // The form offers the home address already filled in; a public address over http is refused when saved.
+            compose.onNodeWithText("http://192.168.0.7:8096").assertExists()
+            compose.onNodeWithText("http://192.168.0.7:8096").performTextReplacement("http://8.8.8.8:8096")
+            compose.onNodeWithText("儲存地址").performScrollTo().performClick()
+            compose.waitUntil(5000) {compose.onAllNodes(hasText("私人網絡",substring=true) or hasText("只可以經 http 連接已設定的 NAS")).fetchSemanticsNodes().isNotEmpty()}
+            val after=kotlinx.coroutines.runBlocking {graph.settings.snapshot()}
+            Assert.assertEquals(home,after.text("nasHome"));Assert.assertEquals(away,after.text("nasAway"))
+        } finally {
+            instrumentation.runOnMainSync {store.clear()}
+            kotlinx.coroutines.runBlocking {graph.settings.set("nasHome",home);graph.settings.set("nasAway",away);graph.nas.refreshHosts()}
+        }
+    }
+    @Test fun nasRowAppearsInFolders() {
+        val song=Track("nas:folders-fixture","資料夾乙 NAS","monologue QA",folder="nas:lib",uri="jellyfin://folders-fixture",source=Source.Nas)
+        val state=LocalLibraryUiState(phase=Phase.Ready,tracks=persistentListOf(song),search=LibrarySearchUiState(request=SearchRequest(LibraryTab.Folders,"",1),phase=Phase.Ready))
+        compose.setContent {MonologueTheme {LibraryScreen(state,AppSettingsUiState(),{},{},{},{},{},nas=NasLibraryUiState(libraries=persistentListOf(NasLibrary("lib","音樂")),roles=NasRoles("lib",null),tracks=persistentListOf(song)))}}
+        compose.onAllNodes(SemanticsMatcher("text starts with NAS") {n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any {it.text.startsWith("NAS")}==true}).onFirst().assertExists()
+        compose.onNodeWithText("NAS · 音樂").assertExists()
+        compose.onNodeWithText("1 首 · 串流或已下載").assertExists()
+    }
+    @Test fun nasUnreachableSongsSayWhyAndDownloadedOnesPlay() {
+        val streamed=Track("nas:a","未下載甲","monologue QA",folder="nas:lib",uri="jellyfin://a",source=Source.Nas)
+        val saved=Track("nas:b","已下載乙","monologue QA",folder="nas:lib",uri="jellyfin://b",source=Source.Nas,offlinePath="/x/b.audio",remoteVersion="1",downloadedVersion="1")
+        val events=mutableListOf<UiEvent>()
+        val nas=NasLibraryUiState(phase=Phase.Ready,connection=Connection.Connected,tracks=persistentListOf(streamed,saved),reachable=false)
+        compose.setContent {MonologueTheme {NasScreen(nas,AppSettingsUiState(),DownloadManagerUiState(),{events+=it},{},{})}}
+        compose.onNodeWithText("連唔到 NAS · 已下載的歌曲仍可播放").assertExists()
+        compose.onAllNodes(hasText("MP3 · 連唔到 NAS",substring=true)).assertCountEquals(1)
+        compose.onNodeWithText("未下載甲").performClick()
+        compose.onNodeWithText("已下載乙").performClick()
+        Assert.assertEquals(listOf<UiEvent>(UiEvent.NasRefresh,UiEvent.Play(saved)),events)
+    }
+    @Test fun nasSignedOutShowsSignInAgainBanner() {
+        val nas=NasLibraryUiState(phase=Phase.Ready,connection=Connection.AuthorizationRequired,roles=NasRoles("lib",null))
+        compose.setContent {MonologueTheme {NasScreen(nas,AppSettingsUiState(),DownloadManagerUiState(),{},{},{})}}
+        compose.onNodeWithText("需要重新登入 NAS").assertExists()
+        compose.onNodeWithText("重新登入").performClick()
+        compose.onNodeWithText("儲存地址").assertExists()
     }
     @Test fun settingsSearchFindsTokenGroup() {
         compose.setContent {MonologueTheme {SettingsHome {}}}

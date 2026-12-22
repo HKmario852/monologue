@@ -45,7 +45,7 @@ val timeZones=listOf("Asia/Hong_Kong" to "香港","Asia/Taipei" to "台北","Asi
         if(matches.isEmpty()) item {Info("找不到「$query」相關設定。")}
     }
 }
-@Composable fun SettingsDetail(group: Int,state: AppUiState,onEvent: (UiEvent)->Unit,openEq: ()->Unit,openSleep: ()->Unit,openDownloads: ()->Unit,openDiscover: ()->Unit,openOffline: ()->Unit,openSystemSettings: ()->Unit,importLyrics: (Boolean)->Unit,openDrive: ()->Unit={}) {
+@Composable fun SettingsDetail(group: Int,state: AppUiState,onEvent: (UiEvent)->Unit,openEq: ()->Unit,openSleep: ()->Unit,openDownloads: ()->Unit,openDiscover: ()->Unit,openOffline: ()->Unit,openSystemSettings: ()->Unit,importLyrics: (Boolean)->Unit,openDrive: ()->Unit={},openNas: ()->Unit={}) {
     val s=state.settings
     var confirm by remember {mutableStateOf<Pair<String,UiEvent>?>(null)}
     fun setting(key: String,value: String) {onEvent(UiEvent.Setting(key,value))}
@@ -99,6 +99,11 @@ val timeZones=listOf("Asia/Hong_Kong" to "香港","Asia/Taipei" to "台北","Asi
                 SettingAction("連接／重新驗證","唯讀權限用於瀏覽你既有的 Drive 音樂") {onEvent(UiEvent.ConnectDrive)}
                 SettingAction("斷開 Google Drive","停止雲端操作及未完成下載；保留永久下載") {confirm="斷開 Drive？目前下載會停止，永久下載會保留。" to UiEvent.DisconnectDrive}
                 SettingAction("更換音樂資料夾",s.text("driveRootName").ifBlank {"尚未選擇"}) {setting("driveRootChosen","false");openDrive()}
+                Info(state.nas.account?.let {"NAS：$it"} ?: if(state.nas.connection==Connection.AuthorizationRequired) "NAS 需要重新登入" else "NAS 尚未連接")
+                SettingAction("連接 NAS",if(state.nas.connection==Connection.Unconfigured) "用 Jellyfin 帳戶或 Quick Connect 登入" else "管理歌庫，或重新登入",openNas)
+                if(state.nas.connection!=Connection.Unconfigured) SettingAction("登出 NAS","停止連接；保留永久下載") {confirm="登出 NAS？永久下載會保留。" to UiEvent.NasSignOut}
+                EditSetting("NAS 家中地址",s.text("nasHome"),"例如 http://192.168.0.7:8096。http 只可用於私人網絡或 Tailscale，其他地址請用 https。") {onEvent(UiEvent.NasSaveAddresses(it,s.text("nasAway")))}
+                EditSetting("NAS 外出地址",s.text("nasAway"),"選填，例如 Tailscale 地址。留空表示只用家中地址。") {onEvent(UiEvent.NasSaveAddresses(s.text("nasHome"),it))}
                 Choice("永久下載位置",s.text("downloadLocation","internal"),listOf("internal" to "App 內部私人空間","external" to "App 外置私人空間")) {setting("downloadLocation",it)}
                 Info("位置變更對下一個下載工作生效；舊檔仍可播放。兩種位置均與串流快取分開，解除安裝會移除。")
                 Toggle("只用 Wi-Fi 下載","對新排程工作生效",s.bool("wifiOnly",true)) {setting("wifiOnly",it.toString())}
@@ -188,7 +193,7 @@ val timeZones=listOf("Asia/Hong_Kong" to "香港","Asia/Taipei" to "台北","Asi
                 Text("Monologue",style=MaterialTheme.typography.displaySmall)
                 Info("版本 ${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE}")
                 SectionTitle("私隱")
-                Info("本機掃描、播放清單與統計保存在裝置。Drive 僅在授權後存取；ListenBrainz 上傳預設關閉。憑證用 Android Keystore 加密，排除備份、設定匯出與診斷。")
+                Info("本機掃描、播放清單與統計保存在裝置。Drive 及 NAS 僅在授權或登入後存取；ListenBrainz 上傳預設關閉。憑證用 Android Keystore 加密，排除備份、設定匯出與診斷。")
                 SectionTitle("開源及素材")
                 Info("Monologue：GPL-3.0-or-later\nNewPipe Extractor：GPL-3.0-or-later\nAndroidX／Media3／Room／WorkManager：Apache-2.0\nKotlin／Coroutines／Immutable collections：Apache-2.0\nOkHttp／Coil：Apache-2.0\n字體：Android 系統 Serif／Sans Serif fallback。\n黑膠與唱臂：程式繪製。正式 App 不附帶示範音樂或參考圖封面。完整授權見專案 THIRD_PARTY_NOTICES.md。")
                 SettingAction("匯出診斷資料","預覽：版本、Android API、曲目數、播放狀態與下載計數；已排除 Token、帳號、曲名及私人路徑。") {confirm="診斷只包括 App／Android 版本、曲目總數、播放狀態、下載成功及失敗數。沒有 Token、帳號、歌曲名稱、URI 或私人路徑。是否匯出？" to UiEvent.Export("diagnostics")}

@@ -65,8 +65,12 @@ import kotlinx.coroutines.launch
         else nav.navigate("tab/$tab") {launchSingleTop=true;popUpTo("library")}
     }
     fun onTab(tab: String)=navigate(tab)
+    // 雲端 opens the library chosen in 設定 › 雲端歌庫; the other one is reached by name (from 資料夾 or 設定).
+    val nasChosen=state.settings.text("cloudLibrary","drive")=="nas"
     /** Links that lead into another tab switch to it first, so the page lands on that tab's own stack. */
     fun openIn(tab: String,route: String) { if(!inTab(tab)) navigate(tab); nav.navigate(route) {launchSingleTop=true} }
+    fun openDriveScreen() { if(nasChosen) openIn("drive","gdrive") else navigate("drive") }
+    fun openNasScreen() { if(nasChosen) navigate("drive") else openIn("drive","nas") }
     // Opened from 正在播放's ⋮, the sheet also switches what that screen shows.
     var fromPlayer by remember {mutableStateOf(false)}
     fun more(track: Track,player: Boolean=false) {selected=track;fromPlayer=player;sheet="more"}
@@ -81,7 +85,8 @@ import kotlinx.coroutines.launch
     }
     BackHandler(drawer.isOpen) {scope.launch {drawer.close()}}
     BackHandler(sheet!=null) {sheet=null}
-    BackHandler(route=="drive" && state.drive.breadcrumbs.size>1 && sheet==null && !drawer.isOpen) {onEvent(UiEvent.DriveBreadcrumb(state.drive.breadcrumbs.lastIndex-1))}
+    BackHandler((route=="drive" && !nasChosen || route=="gdrive") && state.drive.breadcrumbs.size>1 && sheet==null && !drawer.isOpen) {onEvent(UiEvent.DriveBreadcrumb(state.drive.breadcrumbs.lastIndex-1))}
+    BackHandler((route=="nas" || route=="drive" && nasChosen) && state.nas.open!=null && sheet==null && !drawer.isOpen) {onEvent(UiEvent.NasOpen(null))}
     ModalNavigationDrawer(drawerState=drawer,gesturesEnabled=drawerMode && !now,drawerContent={ModalDrawerSheet {
         Text("Monologue",style=MaterialTheme.typography.headlineLarge,modifier=Modifier.padding(24.dp))
         destinations.forEachIndexed {i,(id,label)->NavigationDrawerItem(label={Text(label)},selected=inTab(id),icon={Icon(icons[i],null)},onClick={scope.launch {drawer.close()};onTab(id)},modifier=Modifier.padding(horizontal=12.dp))}
@@ -90,7 +95,7 @@ import kotlinx.coroutines.launch
     }}) {
         Scaffold(containerColor=MaterialTheme.colorScheme.background,contentWindowInsets=WindowInsets(0,0,0,0),snackbarHost={SnackbarHost(snackbar)},topBar={
             // 媒體庫 and 雲端 draw their own compact wordmark header.
-            if(!now && !(route in setOf("library","drive") && !drawerMode)) TopAppBar(title={Text(when {route=="library"->"monologue";route=="drive"->"Google Drive";route=="search"->"搜尋";route=="discover"->"探索";route=="recap"->"聆聽回顧";route=="settings"->"設定";route=="support"->"支持金額估算";route=="settings/{group}"->settingsGroups.getOrElse(stack?.arguments?.getString("group")?.toIntOrNull() ?: 0) {"設定"};route=="offline"->"離線下載";route=="browse/{id}"->"";route=="group"->groupTracks?.title?.substringAfterLast('/') ?: "歌曲";else->"播放清單"},style=MaterialTheme.typography.headlineMedium)},navigationIcon={if(route !in destinations.map {it.first}) ActionIcon(Icons.Outlined.ArrowBack,"返回") {nav.popBackStack()} else if(drawerMode) ActionIcon(Icons.Outlined.Menu,"開啟選單") {scope.launch {drawer.open()}}},colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background))
+            if(!now && !(route in setOf("library","drive") && !drawerMode)) TopAppBar(title={Text(when {route=="library"->"monologue";route=="drive"->if(nasChosen) "NAS" else "Google Drive";route=="nas"->"NAS";route=="gdrive"->"Google Drive";route=="search"->"搜尋";route=="discover"->"探索";route=="recap"->"聆聽回顧";route=="settings"->"設定";route=="support"->"支持金額估算";route=="settings/{group}"->settingsGroups.getOrElse(stack?.arguments?.getString("group")?.toIntOrNull() ?: 0) {"設定"};route=="offline"->"離線下載";route=="browse/{id}"->"";route=="group"->groupTracks?.title?.substringAfterLast('/') ?: "歌曲";else->"播放清單"},style=MaterialTheme.typography.headlineMedium)},navigationIcon={if(route !in destinations.map {it.first}) ActionIcon(Icons.Outlined.ArrowBack,"返回") {nav.popBackStack()} else if(drawerMode) ActionIcon(Icons.Outlined.Menu,"開啟選單") {scope.launch {drawer.open()}}},colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background))
         },bottomBar={
             if(!now) Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                 MiniPlayer(state.player,progress,onEvent,{nav.navigate("playing") {launchSingleTop=true}},{sheet="queue"})
@@ -101,7 +106,7 @@ import kotlinx.coroutines.launch
             NavHost(nav,"tab/library",modifier=Modifier.fillMaxSize().padding(padding)) {
                 navigation(startDestination="library",route="tab/library") {
                     composable("library") {Box(if(drawerMode) Modifier else Modifier.statusBarsPadding()) {LibraryScreen(state.library,state.settings,onEvent,{groupId=it.id;nav.navigate("group")},{nav.navigate("playlist/${Uri.encode(it)}")},::more,{navigate("discover")},
-                        openDrive={navigate("drive")},
+                        openDrive=::openDriveScreen,openNas=::openNasScreen,nas=state.nas,driveConnected=state.drive.connection==Connection.Connected,
                         searchOnline=::searchFor,
                         playingId=state.player.entry?.track?.id,openSettings={openIn("settings","settings/2")},openAppSettings={navigate("settings")})}}
                     composable("group") {DetailScreen(groupTracks?.title ?: "歌曲",groupTracks?.tracks ?: persistentListOf(),null,onEvent,::more,{})}
@@ -119,11 +124,16 @@ import kotlinx.coroutines.launch
                     composable("support") {StatisticsScreen(state.stats,true,onEvent)}
                 }
                 navigation(startDestination="drive",route="tab/drive") {
-                    composable("drive") {Box(if(drawerMode) Modifier else Modifier.statusBarsPadding()) {DriveScreen(state.drive,state.settings,state.downloads,onEvent,{sheet="downloads"},::more,{openIn("settings","settings/3")},{navigate("library")})}}
+                    composable("drive") {Box(if(drawerMode) Modifier else Modifier.statusBarsPadding()) {
+                        if(nasChosen) NasScreen(state.nas,state.settings,state.downloads,onEvent,{sheet="downloads"},::more,{openIn("settings","settings/3")},{navigate("library")})
+                        else DriveScreen(state.drive,state.settings,state.downloads,onEvent,{sheet="downloads"},::more,{openIn("settings","settings/3")},{navigate("library")})
+                    }}
+                    composable("nas") {NasScreen(state.nas,state.settings,state.downloads,onEvent,{sheet="downloads"},::more,{openIn("settings","settings/3")},{navigate("library")})}
+                    composable("gdrive") {DriveScreen(state.drive,state.settings,state.downloads,onEvent,{sheet="downloads"},::more,{openIn("settings","settings/3")},{navigate("library")})}
                 }
                 navigation(startDestination="settings",route="tab/settings") {
                     composable("settings") {SettingsHome {nav.navigate("settings/$it")}}
-                    composable("settings/{group}") {backStack->SettingsDetail(backStack.arguments?.getString("group")?.toIntOrNull() ?: 0,state,onEvent,{sheet="equalizer"},{sheet="sleep"},{sheet="downloads"},{if(backStack.arguments?.getString("group")=="10") nav.navigate("settings/7") else navigate("discover")},{nav.navigate("offline")},systemSettings,importLyrics,openDrive={navigate("drive")})}
+                    composable("settings/{group}") {backStack->SettingsDetail(backStack.arguments?.getString("group")?.toIntOrNull() ?: 0,state,onEvent,{sheet="equalizer"},{sheet="sleep"},{sheet="downloads"},{if(backStack.arguments?.getString("group")=="10") nav.navigate("settings/7") else navigate("discover")},{nav.navigate("offline")},systemSettings,importLyrics,openDrive=::openDriveScreen,openNas=::openNasScreen)}
                     composable("offline") {OfflineScreen(state.library.tracks.filter {it.offlinePath!=null}.toPersistentList(),onEvent)}
                 }
                 composable("playing") {NowPlayingScreen(state,progress,clock,foreground,onEvent,{nav.popBackStack()},{sheet="queue"},{sheet="equalizer"},{sheet="sleep"},{state.player.entry?.track?.let { more(it,true) }},importLyrics)}

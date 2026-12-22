@@ -73,6 +73,7 @@ private val settingIcons: Map<String, ImageVector> = mapOf(
     "記錄搜尋歷史" to Icons.Outlined.History, "清空目前 Tab 搜尋紀錄" to Icons.Outlined.ClearAll,
     // 雲端與下載
     "雲端歌庫" to Icons.Outlined.CloudQueue,
+    "連接 NAS" to Icons.Outlined.Dns, "登出 NAS" to Icons.Outlined.LinkOff, "NAS 家中地址" to Icons.Outlined.Home, "NAS 外出地址" to Icons.Outlined.Public,
     "連接／重新驗證" to Icons.Outlined.CloudSync, "斷開 Google Drive" to Icons.Outlined.CloudOff, "永久下載位置" to Icons.Outlined.Folder,
     "只用 Wi-Fi 下載" to Icons.Outlined.Wifi, "下載中心" to Icons.Outlined.Download,
     "管理離線下載" to Icons.Outlined.OfflinePin,

@@ -31,6 +31,8 @@ data class EqualizerUiState(val supported: Boolean = false, val enabled: Boolean
 data class SleepTimerUiState(val deadlineElapsedMs: Long? = null, val remainingMs: Long = 0, val endOfTrack: Boolean = false, val fade: Boolean = false)
 data class DriveFolder(val id: String, val name: String)
 data class DriveLibraryUiState(val phase: Phase = Phase.Unconfigured, val connection: Connection = Connection.Unconfigured, val account: String? = null, val breadcrumbs: PersistentList<DriveFolder> = persistentListOf(DriveFolder("root", "我的雲端")), val folders: PersistentList<DriveFolder> = persistentListOf(), val tracks: PersistentList<Track> = persistentListOf(), val query: String = "", val error: String? = null, val sort: String = "name", val downloads: PersistentMap<String,DownloadItem> = persistentMapOf(), val everywhere: PersistentList<Track> = persistentListOf(), val everywherePhase: Phase = Phase.Empty, val index: DriveIndex = DriveIndex(), val connectStep: Int? = null)
+/** The NAS (Jellyfin) source: [tracks] are every indexed NAS song, [open] the library being browsed (null: the library list), [reachable] false while the NAS can't be reached (rows stay). */
+data class NasLibraryUiState(val phase: Phase = Phase.Unconfigured, val connection: Connection = Connection.Unconfigured, val account: String? = null, val libraries: PersistentList<NasLibrary> = persistentListOf(), val roles: NasRoles = NasRoles(null,null), val open: String? = null, val tracks: PersistentList<Track> = persistentListOf(), val query: String = "", val quickCode: String? = null, val reachable: Boolean = true, val error: String? = null)
 data class DownloadItem(val id: String, val trackId: String, val title: String, val status: DownloadStatus, val bytes: Long = 0, val total: Long = 0, val error: String? = null)
 data class DownloadManagerUiState(val phase: DownloadPhase = DownloadPhase.Idle, val items: PersistentList<DownloadItem> = persistentListOf(), val pauseBetween: Boolean = false, val pauseRequested: Boolean = false) {
     val success get() = items.count { it.status == DownloadStatus.Complete }
@@ -58,7 +60,7 @@ data class AppSettingsUiState(val values: PersistentMap<String, String> = persis
     fun bool(key: String, default: Boolean = false) = values[key]?.toBooleanStrictOrNull() ?: default
     fun number(key: String, default: Float) = values[key]?.toFloatOrNull() ?: default
 }
-data class AppUiState(val online: OnlineUiState = OnlineUiState(), val plugins: PluginUiState = PluginUiState(), val updates: UpdateUiState = UpdateUiState(), val stats: ListeningStatsUiState = ListeningStatsUiState(), val notificationAllowed: Boolean = false, val authorizedFolders: PersistentList<String> = persistentListOf(), val settings: AppSettingsUiState = AppSettingsUiState(), val library: LocalLibraryUiState = LocalLibraryUiState(), val player: NowPlayingUiState = NowPlayingUiState(), val queue: PlaybackQueueUiState = PlaybackQueueUiState(), val lyrics: LyricsUiState = LyricsUiState(), val drive: DriveLibraryUiState = DriveLibraryUiState(), val downloads: DownloadManagerUiState = DownloadManagerUiState(), val leaderboard: LeaderboardUiState = LeaderboardUiState(), val listenBrainz: ListenBrainzUiState = ListenBrainzUiState(), val discover: DiscoverUiState = DiscoverUiState(), val storage: StorageUiState = StorageUiState(), val equalizer: EqualizerUiState = EqualizerUiState(), val sleep: SleepTimerUiState = SleepTimerUiState())
+data class AppUiState(val online: OnlineUiState = OnlineUiState(), val plugins: PluginUiState = PluginUiState(), val updates: UpdateUiState = UpdateUiState(), val stats: ListeningStatsUiState = ListeningStatsUiState(), val notificationAllowed: Boolean = false, val authorizedFolders: PersistentList<String> = persistentListOf(), val settings: AppSettingsUiState = AppSettingsUiState(), val library: LocalLibraryUiState = LocalLibraryUiState(), val player: NowPlayingUiState = NowPlayingUiState(), val queue: PlaybackQueueUiState = PlaybackQueueUiState(), val lyrics: LyricsUiState = LyricsUiState(), val drive: DriveLibraryUiState = DriveLibraryUiState(), val nas: NasLibraryUiState = NasLibraryUiState(), val downloads: DownloadManagerUiState = DownloadManagerUiState(), val leaderboard: LeaderboardUiState = LeaderboardUiState(), val listenBrainz: ListenBrainzUiState = ListenBrainzUiState(), val discover: DiscoverUiState = DiscoverUiState(), val storage: StorageUiState = StorageUiState(), val equalizer: EqualizerUiState = EqualizerUiState(), val sleep: SleepTimerUiState = SleepTimerUiState())
 
 sealed interface UiEvent {
     data class Online(val action: OnlineAction): UiEvent
@@ -110,6 +112,19 @@ sealed interface UiEvent {
     data class DriveChooseRoot(val id: String, val name: String) : UiEvent
     data object DriveCancelConnect : UiEvent
     data object DownloadFolder : UiEvent
+    data class NasSaveAddresses(val home: String, val away: String) : UiEvent
+    /** The password is passed on to the sign-in and kept nowhere. */
+    data class NasSignIn(val user: String, val password: String) : UiEvent {
+        override fun toString() = "NasSignIn(user=$user)"
+    }
+    data object NasQuickConnect : UiEvent
+    data object NasCancel : UiEvent
+    data object NasSignOut : UiEvent
+    data class NasOpen(val libraryId: String?) : UiEvent
+    data class NasQuery(val value: String) : UiEvent
+    data object NasRefresh : UiEvent
+    data class NasRoles(val main: String?, val fallback: String?) : UiEvent
+    data object NasDownloadOpen : UiEvent
     data class DownloadTrack(val track: Track) : UiEvent
     data class PauseBetween(val enabled: Boolean) : UiEvent
     data object ContinueDownloads : UiEvent

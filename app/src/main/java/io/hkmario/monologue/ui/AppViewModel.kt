@@ -19,6 +19,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.*
 import kotlinx.collections.immutable.*
 import java.io.File
@@ -41,6 +42,11 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
     private var allEvents: List<ListenEvent> = emptyList()
     private var searchJob: Job?=null
     private var driveJob: Job?=null
+    private var nasJob: Job?=null
+    private var nasSyncJob: Job?=null
+    /** Address saves and sign-ins run in the order they were asked: the form saves the addresses, then signs in. */
+    private val nasLock=kotlinx.coroutines.sync.Mutex()
+    private var nasAddressesRejected=false
     private var lyricsJob: Job?=null
     private var scanJob: Job?=null
     private var onlineJob: Job?=null
@@ -67,6 +73,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
             // The library follows 雲端歌庫 from the settings that just arrived, not from a state that may not have caught up yet.
             val cloudMode=settings.text("cloudLibrary","drive")
             if(cloudMode!=lastCloudMode) { lastCloudMode=cloudMode; mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks())) } }
+            nasIdentity()
             updateSearch(false); updateRanks(); lastTrack?.let { loadLyrics(it) }
             // Off the main thread: the first call also starts WorkManager.
             viewModelScope.launch(Dispatchers.IO) { WorkScheduler.periodicSync(app,settings.bool("lbSync")); WorkScheduler.cancelIncremental(app) }
@@ -80,7 +87,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
                 libraryTracks().isEmpty()->Phase.Empty
                 else->Phase.Ready
             }
-            mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks(),phase=phase),drive=it.drive.copy(tracks=it.drive.tracks.map {t->byId[t.id] ?: t}.toPersistentList(),everywhere=it.drive.everywhere.map {t->byId[t.id]?.copy(folder=t.folder) ?: t}.toPersistentList())) }
+            mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks(),phase=phase),nas=it.nas.copy(tracks=nasTracks()),drive=it.drive.copy(tracks=it.drive.tracks.map {t->byId[t.id] ?: t}.toPersistentList(),everywhere=it.drive.everywhere.map {t->byId[t.id]?.copy(folder=t.folder) ?: t}.toPersistentList())) }
             updateSearch(false); updateRanks()
         } }
         viewModelScope.launch { combine(dao.observePlaylists(),dao.observePlaylistEntries(),dao.observeTracks()) { playlists,entries,tracks ->
@@ -176,6 +183,22 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
             is UiEvent.DriveChooseRoot -> chooseDriveRoot(event.id,event.name)
             UiEvent.DriveCancelConnect -> driveCancelConnect()
             UiEvent.DownloadFolder -> launch { queueDownloads(driveFolderTracks(state.value.drive.breadcrumbs.last().id)) }
+            is UiEvent.NasSaveAddresses -> nasSaveAddresses(event.home,event.away)
+            is UiEvent.NasSignIn -> nasSignIn(event.user,event.password)
+            UiEvent.NasQuickConnect -> nasQuickConnect()
+            UiEvent.NasCancel -> { nasJob?.cancel(); nasIdle() }
+            UiEvent.NasSignOut -> nasSignOut()
+            is UiEvent.NasOpen -> mutable.update { it.copy(nas=it.nas.copy(open=event.libraryId,query="")) }
+            is UiEvent.NasQuery -> mutable.update { it.copy(nas=it.nas.copy(query=event.value)) }
+            UiEvent.NasRefresh -> nasSync()
+            is UiEvent.NasRoles -> nasSync(NasRoles(event.main,event.fallback?.takeIf { it!=event.main }))
+            UiEvent.NasDownloadOpen -> launch {
+                val n=state.value.nas
+                val unsaved=n.tracks.filter { (n.open==null || it.folder=="nas:${n.open}") && it.offlinePath==null }
+                if(unsaved.isEmpty()) return@launch
+                if(!n.reachable) { effectsChannel.send(UiEffect.Message("連唔到 NAS")); return@launch }
+                queueDownloads(unsaved)
+            }
             is UiEvent.DownloadTrack -> launch { queueDownloads(listOf(event.track)) }
             is UiEvent.PauseBetween -> launch { val c=dao.control() ?: DownloadControl(); dao.control(c.copy(pauseBetween=event.enabled)); graph.settings.set("pauseBetween",event.enabled.toString()) }
             UiEvent.ContinueDownloads -> launch { val c=dao.control() ?: DownloadControl(); dao.control(c.copy(phase="Running",cancelled=false)); WorkScheduler.download(getApplication(),state.value.settings.bool("wifiOnly",true)) }
@@ -338,7 +361,10 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
         val user=graph.spotify.callback(uri)
         mutable.update {it.copy(online=it.online.copy(spotifyConnected=true,spotifyUser=user,error=null))}
     }
-    private fun play(tracks: List<Track>) {
+    private fun play(requested: List<Track>) {
+        // While the NAS can't be reached only downloaded NAS songs play; asking for the others says why, and looks again.
+        val tracks=if(state.value.nas.reachable) requested else requested.filter { !(it.source==Source.Nas && it.offlinePath==null) }
+        if(tracks.isEmpty() && requested.isNotEmpty()) { launch { effectsChannel.send(UiEffect.Message("連唔到 NAS")) }; nasSync(); return }
         val cloud=tracks.any { it.source!=Source.Local && it.offlinePath==null }
         if(cloud && !state.value.settings.bool("mobileStreaming")) {
             val manager=getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)
@@ -385,6 +411,106 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
     private fun rootBreadcrumb(settings: AppSettingsUiState): PersistentList<DriveFolder> {
         val root=settings.text("driveRoot","root").ifBlank {"root"}
         return persistentListOf(DriveFolder(root,settings.text("driveRootName").ifBlank {if(root=="root") "我的雲端硬碟" else "音樂資料夾"}))
+    }
+    private fun nasTracks(): PersistentList<Track> = allTracks.filter { it.source==Source.Nas }.toPersistentList()
+    private fun nasConnection(roles: NasRoles)=when {
+        graph.nas.signedIn -> Connection.Connected
+        // Signed out by Jellyfin (token refused) rather than never signed in: the roles from the last sign-in are still saved.
+        roles.main!=null || roles.fallback!=null -> Connection.AuthorizationRequired
+        else -> Connection.Unconfigured
+    }
+    /** Account, roles and sign-in state from the saved settings and credentials; the songs from the index. */
+    private fun nasIdentity() {
+        val s=state.value.settings
+        val roles=NasRoles(s.text("nasMain").ifBlank { null },s.text("nasFallback").ifBlank { null })
+        val connection=nasConnection(roles)
+        mutable.update { it.copy(nas=it.nas.copy(roles=roles,connection=connection,account=graph.nas.userName,tracks=nasTracks(),phase=when {
+            connection==Connection.Unconfigured -> Phase.Unconfigured
+            it.nas.phase==Phase.Unconfigured -> Phase.Ready
+            else -> it.nas.phase
+        })) }
+    }
+    /** Leaves the loading state of a sign-in that ended or was cancelled, unless a sync is running. */
+    private fun nasIdle() {
+        mutable.update { it.copy(nas=it.nas.copy(quickCode=null,phase=if(nasSyncJob?.isActive==true) it.nas.phase else if(it.nas.connection==Connection.Unconfigured) Phase.Unconfigured else Phase.Ready)) }
+    }
+    private fun nasFailed(e: Exception) {
+        when(e) {
+            is NasSignInNeeded -> { nasIdentity(); mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Ready,error=e.message)) } }
+            // The rows stay; only the undownloaded ones can't play.
+            is NasUnreachable -> mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Ready,reachable=false,error=null)) }
+            else -> mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Ready,error=e.message ?: "NAS 操作未完成")) }
+        }
+    }
+    private fun nasSaveAddresses(home: String,away: String) {
+        viewModelScope.launch { nasLock.withLock {
+            try { graph.nas.setAddresses(home,away.ifBlank { null }); nasAddressesRejected=false; mutable.update { it.copy(nas=it.nas.copy(error=null)) } }
+            catch(e: CancellationException) { throw e }
+            catch(e: Exception) { nasAddressesRejected=true; mutable.update { it.copy(nas=it.nas.copy(error=e.message ?: "地址不正確")) }; effectsChannel.send(UiEffect.Message(e.message ?: "地址不正確")) }
+        } }
+    }
+    /** Fails with the message to show unless a usable home address is saved and the last save of the form was accepted. */
+    private suspend fun nasReadyToSignIn() {
+        if(nasAddressesRejected) throw IllegalStateException("請先修正 NAS 地址")
+        if(validNasAddress(graph.settings.snapshot().text("nasHome"))==null) throw IllegalStateException("請先輸入並儲存 NAS 地址")
+    }
+    private fun nasSignIn(user: String,password: String) {
+        nasJob?.cancel()
+        nasJob=viewModelScope.launch {
+            mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Loading,error=null)) }
+            try {
+                nasLock.withLock { nasReadyToSignIn(); require(user.isNotBlank() && password.isNotEmpty()) { "請輸入帳戶及密碼" }; graph.nas.signIn(user.trim(),password) }
+                nasSignedIn()
+            } catch(e: CancellationException) { nasIdle(); throw e }
+            catch(e: Exception) { mutable.update { it.copy(nas=it.nas.copy(error=e.message ?: "登入失敗")) }; nasIdle() }
+        }
+    }
+    private fun nasQuickConnect() {
+        nasJob?.cancel()
+        nasJob=viewModelScope.launch {
+            mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Loading,quickCode=null,error=null)) }
+            try {
+                val code=nasLock.withLock { nasReadyToSignIn(); graph.nas.quickConnectStart() }
+                mutable.update { it.copy(nas=it.nas.copy(quickCode=code)) }
+                val deadline=android.os.SystemClock.elapsedRealtime()+5*60_000
+                while(true) {
+                    delay(3_000)
+                    if(android.os.SystemClock.elapsedRealtime()>deadline) { mutable.update { it.copy(nas=it.nas.copy(error="Quick Connect 已逾時，請再試一次")) }; nasIdle(); return@launch }
+                    // A hiccup while waiting for the approval isn't the end of it; the deadline is.
+                    val approved=try { graph.nas.quickConnectFinish() } catch(e: NasUnreachable) { false }
+                    if(approved) { mutable.update { it.copy(nas=it.nas.copy(quickCode=null)) }; nasSignedIn(); return@launch }
+                }
+            } catch(e: CancellationException) { nasIdle(); throw e }
+            catch(e: Exception) { mutable.update { it.copy(nas=it.nas.copy(error=e.message ?: "Quick Connect 失敗")) }; nasIdle() }
+        }
+    }
+    private fun nasSignedIn() { nasIdentity(); mutable.update { it.copy(nas=it.nas.copy(open=null,query="",reachable=true,error=null)) }; nasSync() }
+    private fun nasSignOut() = launch {
+        nasJob?.cancel(); nasSyncJob?.cancel()
+        graph.nas.signOut(); graph.nas.saveLibrary(emptySet())
+        graph.settings.set("nasMain",""); graph.settings.set("nasFallback","")
+        mutable.update { it.copy(nas=NasLibraryUiState(tracks=nasTracks())) }
+        updateLibrary()
+    }
+    /** Reads the libraries and the songs in the background, keeping the rows on screen; [chosen] are the roles just picked, else the saved ones (or the name defaults). */
+    private fun nasSync(chosen: NasRoles?=null) {
+        if(!graph.nas.signedIn) return
+        if(chosen==null && nasSyncJob?.isActive==true) return
+        nasSyncJob?.cancel()
+        nasSyncJob=viewModelScope.launch {
+            mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Loading,error=null)) }
+            try {
+                val libraries=graph.nas.libraries()
+                val saved=state.value.nas.roles
+                val roles=chosen ?: chooseNasRoles(libraries,saved.main,saved.fallback)
+                if(roles!=saved) { graph.settings.set("nasMain",roles.main.orEmpty()); graph.settings.set("nasFallback",roles.fallback.orEmpty()) }
+                mutable.update { it.copy(nas=it.nas.copy(libraries=libraries.toPersistentList(),roles=roles,reachable=true)) }
+                val visible=graph.nas.sync(roles)
+                mutable.update { it.copy(nas=it.nas.copy(phase=if(visible==0) Phase.Empty else Phase.Ready,reachable=true,error=null)) }
+                updateLibrary()
+            } catch(e: CancellationException) { throw e }
+            catch(e: Exception) { nasFailed(e) }
+        }
     }
     fun driveConnecting() { mutable.update { it.copy(drive=it.drive.copy(connectStep=0,error=null)) } }
     fun driveCancelConnect() { mutable.update { it.copy(drive=it.drive.copy(connectStep=null)) } }
