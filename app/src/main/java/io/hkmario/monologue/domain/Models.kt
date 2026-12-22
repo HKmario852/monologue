@@ -30,9 +30,13 @@ data class EqualizerBand(val index: Int, val hz: Int, val level: Int)
 data class EqualizerUiState(val supported: Boolean = false, val enabled: Boolean = false, val bands: PersistentList<EqualizerBand> = persistentListOf(), val min: Int = 0, val max: Int = 0, val presets: PersistentList<String> = persistentListOf(), val reason: String = "播放音訊後偵測裝置能力")
 data class SleepTimerUiState(val deadlineElapsedMs: Long? = null, val remainingMs: Long = 0, val endOfTrack: Boolean = false, val fade: Boolean = false)
 data class DriveFolder(val id: String, val name: String)
-data class DriveLibraryUiState(val phase: Phase = Phase.Unconfigured, val connection: Connection = Connection.Unconfigured, val account: String? = null, val breadcrumbs: PersistentList<DriveFolder> = persistentListOf(DriveFolder("root", "我的雲端")), val folders: PersistentList<DriveFolder> = persistentListOf(), val tracks: PersistentList<Track> = persistentListOf(), val query: String = "", val error: String? = null, val sort: String = "name", val downloads: PersistentMap<String,DownloadItem> = persistentMapOf(), val everywhere: PersistentList<Track> = persistentListOf(), val everywherePhase: Phase = Phase.Empty, val index: DriveIndex = DriveIndex(), val connectStep: Int? = null)
+data class DriveLibraryUiState(val phase: Phase = Phase.Unconfigured, val connection: Connection = Connection.Unconfigured, val account: String? = null, val breadcrumbs: PersistentList<DriveFolder> = persistentListOf(DriveFolder("root", "我的雲端")), val folders: PersistentList<DriveFolder> = persistentListOf(), val tracks: PersistentList<Track> = persistentListOf(), val query: String = "", val error: String? = null, val sort: String = "name", val downloads: PersistentMap<String,DownloadItem> = persistentMapOf(), val everywhere: PersistentList<Track> = persistentListOf(), val everywherePhase: Phase = Phase.Empty, val index: DriveIndex = DriveIndex(), val connectStep: Int? = null,
+    /** Songs of the chosen Drive folder, whichever cloud is the 雲端歌庫. */
+    val libraryCount: Int = 0)
 /** The NAS (Jellyfin) source: [tracks] are every indexed NAS song, [open] the library being browsed (null: the library list), [reachable] false while the NAS can't be reached (rows stay). */
-data class NasLibraryUiState(val phase: Phase = Phase.Unconfigured, val connection: Connection = Connection.Unconfigured, val account: String? = null, val libraries: PersistentList<NasLibrary> = persistentListOf(), val roles: NasRoles = NasRoles(null,null), val open: String? = null, val tracks: PersistentList<Track> = persistentListOf(), val query: String = "", val quickCode: String? = null, val reachable: Boolean = true, val error: String? = null)
+data class NasLibraryUiState(val phase: Phase = Phase.Unconfigured, val connection: Connection = Connection.Unconfigured, val account: String? = null, val libraries: PersistentList<NasLibrary> = persistentListOf(), val roles: NasRoles = NasRoles(null,null), val open: String? = null, val tracks: PersistentList<Track> = persistentListOf(), val query: String = "", val quickCode: String? = null, val reachable: Boolean = true, val error: String? = null,
+    /** Ids of the NAS songs 單曲 shows (the saved library ids); the rest of [tracks] are hidden duplicates or other libraries' songs. */
+    val visible: Set<String> = emptySet())
 data class DownloadItem(val id: String, val trackId: String, val title: String, val status: DownloadStatus, val bytes: Long = 0, val total: Long = 0, val error: String? = null)
 data class DownloadManagerUiState(val phase: DownloadPhase = DownloadPhase.Idle, val items: PersistentList<DownloadItem> = persistentListOf(), val pauseBetween: Boolean = false, val pauseRequested: Boolean = false) {
     val success get() = items.count { it.status == DownloadStatus.Complete }
@@ -122,8 +126,10 @@ sealed interface UiEvent {
     data object NasSignOut : UiEvent
     data class NasOpen(val libraryId: String?) : UiEvent
     data class NasQuery(val value: String) : UiEvent
-    data object NasRefresh : UiEvent
-    data class NasRoles(val main: String?, val fallback: String?) : UiEvent
+    /** [force] false (the page opened) skips the sync when the last good one is under 5 minutes old. */
+    data class NasRefresh(val force: Boolean = true) : UiEvent
+    /** The main library is always one library; a null [fallback] means 不用. */
+    data class NasRoles(val main: String, val fallback: String?) : UiEvent
     data object NasDownloadOpen : UiEvent
     data class DownloadTrack(val track: Track) : UiEvent
     data class PauseBetween(val enabled: Boolean) : UiEvent

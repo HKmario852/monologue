@@ -88,7 +88,7 @@ private fun displayRoot(folder: String): Pair<String,String> = when {
 /** "內部儲存空間/Music/Album" style path used for browsing local folders. */
 private fun displayPath(folder: String): String { val (label,prefix)=displayRoot(folder); return (label+"/"+folder.removePrefix(prefix).trim('/')).trimEnd('/') }
 
-@Composable fun LibraryScreen(state: LocalLibraryUiState,settings: AppSettingsUiState,onEvent: (UiEvent)->Unit,onGroup: (GroupItem)->Unit,onPlaylist: (String)->Unit,onMore: (Track)->Unit,discover: ()->Unit,openDrive: ()->Unit={},searchOnline: (String)->Unit={},playingId: String?=null,openSettings: ()->Unit={},openAppSettings: ()->Unit={},nas: NasLibraryUiState=NasLibraryUiState(),openNas: ()->Unit={},driveConnected: Boolean=false) {
+@Composable fun LibraryScreen(state: LocalLibraryUiState,settings: AppSettingsUiState,onEvent: (UiEvent)->Unit,onGroup: (GroupItem)->Unit,onPlaylist: (String)->Unit,onMore: (Track)->Unit,discover: ()->Unit,openDrive: ()->Unit={},searchOnline: (String)->Unit={},playingId: String?=null,openSettings: ()->Unit={},openAppSettings: ()->Unit={},nas: NasLibraryUiState=NasLibraryUiState(),openNas: ()->Unit={},driveConnected: Boolean=false,driveCount: Int=0) {
     val search=state.search; val request=search.request; val searching=request.query.isNotBlank()
     val grid=rememberLazyGridState(); val scope=rememberCoroutineScope()
     val sectionIndex=remember { HashMap<String,Int>() }
@@ -146,7 +146,7 @@ private fun displayPath(folder: String): String { val (label,prefix)=displayRoot
                 LibraryTab.Folders -> {
                     if(searching) items(search.groups.filter {!it.title.startsWith("drive") && (it.title.startsWith("/") || it.title.startsWith("授權"))},key={it.id},span={GridItemSpan(maxLineSpan)}) { g ->
                         FolderRow(Icons.Outlined.Folder,g.title.substringAfterLast('/'),"${displayPath(g.title)} · ${g.tracks.size} 首") {onGroup(g)}
-                    } else full("folders") { FolderBrowser(state,settings,onEvent,onGroup,onMore,openDrive,playingId,nas,openNas,driveConnected) }
+                    } else full("folders") { FolderBrowser(state,settings,onEvent,onGroup,onMore,openDrive,playingId,nas,openNas,driveConnected,driveCount) }
                 }
             }
         }
@@ -328,7 +328,7 @@ val albumSorts=linkedMapOf("name" to "依專輯名稱","artist" to "依歌手","
 }
 
 /** 資料夾: phone storage from the music folder down, with the cloud library and downloads pinned on top. */
-@Composable private fun FolderBrowser(state: LocalLibraryUiState,settings: AppSettingsUiState,onEvent: (UiEvent)->Unit,onGroup: (GroupItem)->Unit,onMore: (Track)->Unit,openDrive: ()->Unit,playingId: String?,nas: NasLibraryUiState=NasLibraryUiState(),openNas: ()->Unit={},driveConnected: Boolean=false) {
+@Composable private fun FolderBrowser(state: LocalLibraryUiState,settings: AppSettingsUiState,onEvent: (UiEvent)->Unit,onGroup: (GroupItem)->Unit,onMore: (Track)->Unit,openDrive: ()->Unit,playingId: String?,nas: NasLibraryUiState=NasLibraryUiState(),openNas: ()->Unit={},driveConnected: Boolean=false,driveCount: Int=0) {
     val local=remember(state.tracks) { state.tracks.filter {it.source==Source.Local}.map { displayPath(it.folder) to it } }
     val roots=remember(state.tracks) { state.tracks.filter {it.source==Source.Local}.associate { val (label,prefix)=displayRoot(it.folder); label to prefix } }
     val start=remember(local) {
@@ -354,9 +354,9 @@ val albumSorts=linkedMapOf("name" to "依專輯名稱","artist" to "依歌手","
         HorizontalDivider(color=Ink)
         if(here==start) {
             val cloud=state.tracks.filter {it.source==Source.Drive}
-            if(cloud.isNotEmpty() || driveConnected) FolderRow(Icons.Outlined.Cloud,"雲端硬碟 · ${settings.text("driveRootName").ifBlank {"音樂"}}","${cloud.size} 首 · 串流或已下載",highlight=true,click=openDrive)
+            if(cloud.isNotEmpty() || driveConnected) FolderRow(Icons.Outlined.Cloud,"雲端硬碟 · ${settings.text("driveRootName").ifBlank {"音樂"}}","${if(driveCount>0) driveCount else cloud.size} 首 · 串流或已下載",highlight=true,click=openDrive)
             // The cloud not chosen as 雲端歌庫 stays reachable from here, as long as it is connected.
-            if(state.tracks.any {it.source==Source.Nas} || nas.connection==Connection.Connected) FolderRow(Icons.Outlined.Dns,"NAS"+(nas.libraries.find {it.id==nas.roles.main}?.name?.let {" · $it"} ?: ""),"${nas.tracks.size} 首 · 串流或已下載",highlight=true,click=openNas)
+            if(state.tracks.any {it.source==Source.Nas} || nas.connection==Connection.Connected) FolderRow(Icons.Outlined.Dns,"NAS"+(nas.libraries.find {it.id==nas.roles.main}?.name?.let {" · $it"} ?: ""),"${nas.tracks.count {it.id in nas.visible || it.offlinePath!=null}} 首 · 串流或已下載",highlight=true,click=openNas)
             val saved=state.tracks.filter {it.offlinePath!=null}
             if(saved.isNotEmpty()) FolderRow(Icons.Outlined.DownloadDone,"離線下載","已下載到手機的歌曲 · ${saved.size} 首",highlight=true) { onGroup(GroupItem("Offline:","離線下載",saved.toPersistentList())) }
         }

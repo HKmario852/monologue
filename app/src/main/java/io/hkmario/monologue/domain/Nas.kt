@@ -9,6 +9,8 @@ data class NasRoles(val main: String?, val fallback: String?)
 data class NasItem(val track: Track, val recordingId: String?)
 enum class NasFailure { SignIn, Unreachable, Server }
 const val NAS_TRANSCODE_BPS = 320_000
+/** Saved as nasFallback when the user chose 不用 (blank means "not chosen yet": use the name default). */
+const val NAS_NO_FALLBACK = "-"
 private const val NAS_MAIN_NAME = "音樂"
 private const val NAS_FALLBACK_NAME = "音樂（MP3）"
 
@@ -42,7 +44,8 @@ fun nasAddressOrder(home: String?, away: String?, lastWorking: String?): List<St
 fun chooseNasRoles(libraries: List<NasLibrary>, savedMain: String?, savedFallback: String?): NasRoles {
     val ids = libraries.map { it.id }.toSet()
     val main = savedMain?.takeIf { it in ids } ?: libraries.firstOrNull { it.name==NAS_MAIN_NAME }?.id ?: libraries.singleOrNull()?.id
-    val fallback = (savedFallback?.takeIf { it in ids } ?: libraries.firstOrNull { it.name==NAS_FALLBACK_NAME }?.id)?.takeIf { it!=main }
+    // NAS_NO_FALLBACK is the user's explicit "不用": no fallback, and no name default either.
+    val fallback = if(savedFallback==NAS_NO_FALLBACK) null else (savedFallback?.takeIf { it in ids } ?: libraries.firstOrNull { it.name==NAS_FALLBACK_NAME }?.id)?.takeIf { it!=main }
     return NasRoles(main, fallback)
 }
 

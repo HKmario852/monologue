@@ -106,7 +106,7 @@ import kotlinx.coroutines.launch
             NavHost(nav,"tab/library",modifier=Modifier.fillMaxSize().padding(padding)) {
                 navigation(startDestination="library",route="tab/library") {
                     composable("library") {Box(if(drawerMode) Modifier else Modifier.statusBarsPadding()) {LibraryScreen(state.library,state.settings,onEvent,{groupId=it.id;nav.navigate("group")},{nav.navigate("playlist/${Uri.encode(it)}")},::more,{navigate("discover")},
-                        openDrive=::openDriveScreen,openNas=::openNasScreen,nas=state.nas,driveConnected=state.drive.connection==Connection.Connected,
+                        openDrive=::openDriveScreen,openNas=::openNasScreen,nas=state.nas,driveConnected=state.drive.connection==Connection.Connected,driveCount=state.drive.libraryCount,
                         searchOnline=::searchFor,
                         playingId=state.player.entry?.track?.id,openSettings={openIn("settings","settings/2")},openAppSettings={navigate("settings")})}}
                     composable("group") {DetailScreen(groupTracks?.title ?: "歌曲",groupTracks?.tracks ?: persistentListOf(),null,onEvent,::more,{})}

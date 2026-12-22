@@ -31,7 +31,7 @@ private const val NAS_HOME_HINT = "http://192.168.0.7:8096"
 /** The 雲端 page when 雲端歌庫 is NAS (and the NAS row in 資料夾): connect form, library list, song list. */
 @Composable fun NasScreen(state: NasLibraryUiState,settings: AppSettingsUiState,downloads: DownloadManagerUiState,onEvent: (UiEvent)->Unit,onDownloads: ()->Unit,onMore: (Track)->Unit,openSettings: ()->Unit={},openLibrary: ()->Unit={}) {
     // Looks for new songs whenever the page opens; the rows already known stay on screen meanwhile.
-    LaunchedEffect(Unit) { onEvent(UiEvent.NasRefresh) }
+    LaunchedEffect(Unit) { onEvent(UiEvent.NasRefresh(force=false)) }
     Box(Modifier.fillMaxSize()) {
         if(state.connection==Connection.Unconfigured) NasIntro(state,settings,onEvent,openLibrary)
         else NasLibrary(state,settings,downloads,onEvent,onDownloads,onMore,openSettings)
@@ -79,6 +79,7 @@ private const val NAS_HOME_HINT = "http://192.168.0.7:8096"
 
 /** The code to approve in Jellyfin while Quick Connect waits; closes itself when approved or after five minutes. */
 @Composable private fun NasQuickCode(code: String,cancel: ()->Unit) {
+    androidx.activity.compose.BackHandler(onBack=cancel)
     Box(Modifier.fillMaxSize().background(Ink.copy(alpha=.45f)).clickable(interactionSource=remember { androidx.compose.foundation.interaction.MutableInteractionSource() },indication=null) {},contentAlignment=Alignment.Center) {
         Surface(Modifier.padding(24.dp).widthIn(max=420.dp).fillMaxWidth(),shape=RoundedCornerShape(2.dp),color=MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -103,7 +104,8 @@ private val nasSorts=linkedMapOf("name" to "名稱 A–Z","artist" to "歌手","
     val unavailable=signedOut || !state.reachable
     val reason=if(signedOut) "需重新登入" else "連唔到 NAS"
     val open=state.open?.takeIf { id -> state.libraries.any { it.id==id } || state.libraries.isEmpty() }
-    val inScope=remember(state.tracks,open) { if(open==null) state.tracks else state.tracks.filter { it.folder=="nas:$open" }.toPersistentList() }
+    // One library shows all its songs; the flat list shows what 單曲 shows (no hidden duplicates).
+    val inScope=remember(state.tracks,state.visible,open) { if(open==null) state.tracks.filter { it.id in state.visible || it.offlinePath!=null }.toPersistentList() else state.tracks.filter { it.folder=="nas:$open" }.toPersistentList() }
     val showLibraries=open==null && state.libraries.isNotEmpty()
     var sort by rememberSaveable { mutableStateOf("name") }
     var menu by remember { mutableStateOf(false) }; var sortMenu by remember { mutableStateOf(false) }
@@ -127,7 +129,7 @@ private val nasSorts=linkedMapOf("name" to "名稱 A–Z","artist" to "歌手","
                     ActionIcon(Icons.Outlined.MoreVert,"NAS 選項") { menu=true }
                     DropdownMenu(menu,{menu=false}) {
                         state.account?.let { DropdownMenuItem(text={Text(it,style=MaterialTheme.typography.bodySmall,color=Muted)},onClick={},enabled=false) }
-                        DropdownMenuItem(text={Text("重新整理")},onClick={menu=false;onEvent(UiEvent.NasRefresh)})
+                        DropdownMenuItem(text={Text("重新整理")},onClick={menu=false;onEvent(UiEvent.NasRefresh())})
                         DropdownMenuItem(text={Text("下載中心")},onClick={menu=false;onDownloads()})
                         DropdownMenuItem(text={Text("NAS 設定")},onClick={menu=false;openSettings()})
                     }
@@ -143,14 +145,14 @@ private val nasSorts=linkedMapOf("name" to "名稱 A–Z","artist" to "歌手","
                 if(reconnect) NasConnectForm(state,settings,onEvent)
             }
         } else if(!state.reachable) item {
-            Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) { Text("連唔到 NAS · 已下載的歌曲仍可播放",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error); TextButton(onClick={onEvent(UiEvent.NasRefresh)}) { Text("重試",color=Accent) } }
+            Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) { Text("連唔到 NAS · 已下載的歌曲仍可播放",Modifier.weight(1f),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error); TextButton(onClick={onEvent(UiEvent.NasRefresh())}) { Text("重試",color=Accent) } }
         } else state.error?.let { message -> item {
-            Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) { Text(message,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error); TextButton(onClick={onEvent(UiEvent.NasRefresh)}) { Text("重試",color=Accent) } }
+            Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) { Text(message,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error); TextButton(onClick={onEvent(UiEvent.NasRefresh())}) { Text("重試",color=Accent) } }
         } }
         if(showLibraries) {
             item {
                 Text(title,Modifier.padding(top=8.dp),style=MaterialTheme.typography.displaySmall.copy(fontWeight=FontWeight.Bold),color=Ink)
-                Text("選擇主歌庫與後備：後備歌庫只補主歌庫沒有的歌（例如 MP3 版本）。",Modifier.padding(top=4.dp,bottom=8.dp),style=SerifItalic.copy(fontSize=13.sp),color=Muted)
+                Text("主歌庫只有一個；後備歌庫只補主歌庫沒有的歌（例如 MP3 版本），也可以不用。${if(state.roles.fallback==null) "目前：不用後備。" else ""}",Modifier.padding(top=4.dp,bottom=8.dp),style=SerifItalic.copy(fontSize=13.sp),color=Muted)
                 HorizontalDivider(color=Ink)
             }
             items(state.libraries,key={ "lib:${it.id}" }) { lib ->
@@ -165,8 +167,8 @@ private val nasSorts=linkedMapOf("name" to "名稱 A–Z","artist" to "歌手","
                         Icon(Icons.Outlined.ChevronRight,null,tint=Muted)
                     }
                     Row(Modifier.padding(start=38.dp,top=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        FilterChip(isMain,{ onEvent(UiEvent.NasRoles(if(isMain) null else lib.id,if(isMain) state.roles.fallback else state.roles.fallback?.takeIf { it!=lib.id })) },{Text("主歌庫")},enabled=!unavailable)
-                        FilterChip(isFallback,{ onEvent(UiEvent.NasRoles(if(isFallback) state.roles.main else state.roles.main?.takeIf { it!=lib.id },if(isFallback) null else lib.id)) },{Text("後備")},enabled=!unavailable)
+                        FilterChip(isMain,{ if(!isMain) onEvent(UiEvent.NasRoles(lib.id,state.roles.fallback?.takeIf { it!=lib.id })) },{Text("主歌庫")},enabled=!unavailable)
+                        FilterChip(isFallback,{ state.roles.main?.let { main -> onEvent(UiEvent.NasRoles(main,if(isFallback) null else lib.id)) } },{Text("後備")},enabled=!unavailable && !isMain && state.roles.main!=null)
                     }
                 }
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)

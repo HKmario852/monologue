@@ -87,7 +87,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
                 libraryTracks().isEmpty()->Phase.Empty
                 else->Phase.Ready
             }
-            mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks(),phase=phase),nas=it.nas.copy(tracks=nasTracks()),drive=it.drive.copy(tracks=it.drive.tracks.map {t->byId[t.id] ?: t}.toPersistentList(),everywhere=it.drive.everywhere.map {t->byId[t.id]?.copy(folder=t.folder) ?: t}.toPersistentList())) }
+            mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks(),phase=phase),nas=it.nas.copy(tracks=nasTracks(),visible=graph.nas.libraryIds),drive=it.drive.copy(libraryCount=driveLibraryCount(),tracks=it.drive.tracks.map {t->byId[t.id] ?: t}.toPersistentList(),everywhere=it.drive.everywhere.map {t->byId[t.id]?.copy(folder=t.folder) ?: t}.toPersistentList())) }
             updateSearch(false); updateRanks()
         } }
         viewModelScope.launch { combine(dao.observePlaylists(),dao.observePlaylistEntries(),dao.observeTracks()) { playlists,entries,tracks ->
@@ -190,7 +190,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
             UiEvent.NasSignOut -> nasSignOut()
             is UiEvent.NasOpen -> mutable.update { it.copy(nas=it.nas.copy(open=event.libraryId,query="")) }
             is UiEvent.NasQuery -> mutable.update { it.copy(nas=it.nas.copy(query=event.value)) }
-            UiEvent.NasRefresh -> nasSync()
+            is UiEvent.NasRefresh -> nasSync(force=event.force)
             is UiEvent.NasRoles -> nasSync(NasRoles(event.main,event.fallback?.takeIf { it!=event.main }))
             UiEvent.NasDownloadOpen -> launch {
                 val n=state.value.nas
@@ -412,6 +412,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
         val root=settings.text("driveRoot","root").ifBlank {"root"}
         return persistentListOf(DriveFolder(root,settings.text("driveRootName").ifBlank {if(root=="root") "我的雲端硬碟" else "音樂資料夾"}))
     }
+    private fun driveLibraryCount()=allTracks.count { it.source==Source.Drive && it.id in graph.drive.libraryIds }
     private fun nasTracks(): PersistentList<Track> = allTracks.filter { it.source==Source.Nas }.toPersistentList()
     private fun nasConnection(roles: NasRoles)=when {
         graph.nas.signedIn -> Connection.Connected
@@ -422,7 +423,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
     /** Account, roles and sign-in state from the saved settings and credentials; the songs from the index. */
     private fun nasIdentity() {
         val s=state.value.settings
-        val roles=NasRoles(s.text("nasMain").ifBlank { null },s.text("nasFallback").ifBlank { null })
+        val roles=NasRoles(s.text("nasMain").ifBlank { null },s.text("nasFallback").ifBlank { null }?.takeIf { it!=NAS_NO_FALLBACK })
         val connection=nasConnection(roles)
         mutable.update { it.copy(nas=it.nas.copy(roles=roles,connection=connection,account=graph.nas.userName,tracks=nasTracks(),phase=when {
             connection==Connection.Unconfigured -> Phase.Unconfigured
@@ -493,19 +494,28 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
         updateLibrary()
     }
     /** Reads the libraries and the songs in the background, keeping the rows on screen; [chosen] are the roles just picked, else the saved ones (or the name defaults). */
-    private fun nasSync(chosen: NasRoles?=null) {
+    private var nasSyncedAt=0L
+    private fun nasSync(chosen: NasRoles?=null,force: Boolean=true) {
         if(!graph.nas.signedIn) return
         if(chosen==null && nasSyncJob?.isActive==true) return
+        // Opening the page again soon after a good sync doesn't read the whole NAS again; a failed one is retried.
+        val n=state.value.nas
+        if(chosen==null && !force && nasSyncedAt>0 && n.reachable && n.error==null && n.connection==Connection.Connected && android.os.SystemClock.elapsedRealtime()-nasSyncedAt<5*60_000) return
         nasSyncJob?.cancel()
         nasSyncJob=viewModelScope.launch {
             mutable.update { it.copy(nas=it.nas.copy(phase=Phase.Loading,error=null)) }
             try {
                 val libraries=graph.nas.libraries()
-                val saved=state.value.nas.roles
-                val roles=chosen ?: chooseNasRoles(libraries,saved.main,saved.fallback)
-                if(roles!=saved) { graph.settings.set("nasMain",roles.main.orEmpty()); graph.settings.set("nasFallback",roles.fallback.orEmpty()) }
+                // The saved values as typed (blank: not chosen yet; "-": 不用), not the resolved roles.
+                val saved=graph.settings.snapshot(); val rawMain=saved.text("nasMain"); val rawFallback=saved.text("nasFallback")
+                val roles=chosen ?: chooseNasRoles(libraries,rawMain.ifBlank { null },rawFallback.ifBlank { null })
+                val newMain=roles.main.orEmpty()
+                // A picked 不用 is kept as the marker; a default that found nothing leaves what was saved.
+                val newFallback=roles.fallback ?: if(chosen!=null) NAS_NO_FALLBACK else rawFallback
+                if(newMain!=rawMain) graph.settings.set("nasMain",newMain)
+                if(newFallback!=rawFallback) graph.settings.set("nasFallback",newFallback)
                 mutable.update { it.copy(nas=it.nas.copy(libraries=libraries.toPersistentList(),roles=roles,reachable=true)) }
-                val visible=graph.nas.sync(roles)
+                val visible=graph.nas.sync(roles); nasSyncedAt=android.os.SystemClock.elapsedRealtime()
                 mutable.update { it.copy(nas=it.nas.copy(phase=if(visible==0) Phase.Empty else Phase.Ready,reachable=true,error=null)) }
                 updateLibrary()
             } catch(e: CancellationException) { throw e }
@@ -559,7 +569,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
     }
     private fun updateLibrary() {
         val tracks=libraryTracks()
-        mutable.update { it.copy(library=it.library.copy(tracks=tracks,phase=if(tracks.isNotEmpty() && it.library.phase!=Phase.Loading) Phase.Ready else it.library.phase)) }
+        mutable.update { it.copy(library=it.library.copy(tracks=tracks,phase=if(tracks.isNotEmpty() && it.library.phase!=Phase.Loading) Phase.Ready else it.library.phase),nas=it.nas.copy(visible=graph.nas.libraryIds),drive=it.drive.copy(libraryCount=driveLibraryCount())) }
         updateSearch(false)
     }
     fun driveFolderTracks(folder: String): List<Track> = state.value.drive.let { d -> d.index.tracksUnder(folder,d.everywhere) }

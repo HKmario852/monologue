@@ -50,6 +50,23 @@ class NasTest {
         assertNotEquals(same.main, same.fallback)
     }
 
+    @Test fun explicitNoFallbackIsRespected() {
+        val libs = listOf(NasLibrary("1", "音樂"), NasLibrary("2", "音樂（MP3）"))
+        // Blank (never chosen) gets the name default; the marker means 不用 and must not bring it back.
+        assertEquals(NasRoles("1", "2"), chooseNasRoles(libs, "1", null))
+        assertEquals(NasRoles("1", null), chooseNasRoles(libs, "1", NAS_NO_FALLBACK))
+        assertEquals(NasRoles("1", null), chooseNasRoles(libs, null, NAS_NO_FALLBACK))
+    }
+
+    @Test fun mainAndFallbackAreNeverTheSame() {
+        val libs = listOf(NasLibrary("1", "音樂"), NasLibrary("2", "音樂（MP3）"), NasLibrary("3", "Other"))
+        for(m in listOf(null, "1", "2", "3", "9")) for(f in listOf(null, "1", "2", "3", "9", NAS_NO_FALLBACK)) {
+            val r = chooseNasRoles(libs, m, f)
+            assertNotNull(r.main)
+            if(r.fallback != null) assertNotEquals("main=$m fallback=$f", r.main, r.fallback)
+        }
+    }
+
     @Test fun differentRecordingsAreNotPaired() {
         val main = listOf(item("m1", "Bull's Eye", "A", "rec1"), item("m2", "Same", "B", "r2"), item("m3", "Same", "B", "r3"))
         val fallback = listOf(
