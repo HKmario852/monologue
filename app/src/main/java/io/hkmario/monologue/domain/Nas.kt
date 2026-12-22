@@ -67,7 +67,8 @@ fun jellyfinAuthorization(device: String, deviceId: String, version: String, tok
 fun nasFailure(httpCode: Int?): NasFailure = when(httpCode) { null -> NasFailure.Unreachable; 401 -> NasFailure.SignIn; else -> NasFailure.Server }
 
 fun inCloudLibrary(track: Track, mode: String, driveIds: Set<String>, nasIds: Set<String>): Boolean = when(track.source) {
-    Source.Drive -> mode=="drive" && track.id in driveIds
+    // Anything but "nas" (an old or imported value) means Google Drive, so songs never disappear.
+    Source.Drive -> mode!="nas" && track.id in driveIds
     Source.Nas -> mode=="nas" && track.id in nasIds
     else -> true
 }

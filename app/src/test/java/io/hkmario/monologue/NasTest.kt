@@ -88,6 +88,7 @@ class NasTest {
         assertTrue(inCloudLibrary(drive, "drive", d, n)); assertFalse(inCloudLibrary(drive, "nas", d, n))
         assertTrue(inCloudLibrary(nas, "nas", d, n)); assertFalse(inCloudLibrary(nas, "drive", d, n))
         assertTrue(inCloudLibrary(local, "drive", d, n)); assertTrue(inCloudLibrary(local, "nas", d, n))
+        assertTrue(inCloudLibrary(drive, "x", d, n)); assertFalse(inCloudLibrary(nas, "x", d, n))
     }
 
     @Test fun authorizationHeaderShape() {

@@ -181,7 +181,8 @@ class UiAcceptanceTest {
             compose.onNodeWithText("NAS").performClick()
             Assert.assertEquals(UiEvent.Setting("cloudLibrary","nas"),last)
             // The library follows the setting as soon as it changes.
-            instrumentation.runOnMainSync {vm.dispatch(UiEvent.Setting("cloudLibrary","nas"))}
+            // Written straight to the store: only the settings collector can bring the library along (no dispatch to recompute it).
+            kotlinx.coroutines.runBlocking {graph.settings.set("cloudLibrary","nas")}
             waitFor("nas songs shown after the switch") {nasSong.title in shown()}
             Assert.assertFalse(driveSong.title in shown())
         } finally {

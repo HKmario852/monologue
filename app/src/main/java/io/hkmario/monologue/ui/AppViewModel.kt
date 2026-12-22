@@ -48,6 +48,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
     private var generation=0L
     private var lastTrack: String?=null
     private var initializedPreferences=false
+    private var lastCloudMode: String?=null
     init {
         graph.playback.connect()
         viewModelScope.launch {graph.updates.restore()}
@@ -63,6 +64,9 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
                 if(graph.drive.enabled && BuildConfig.GOOGLE_AUTH_CONFIGURED) { mutable.update {it.copy(drive=it.drive.copy(breadcrumbs=rootBreadcrumb(settings)))}; driveRefresh() }
             }
             mutable.update { it.copy(settings=settings, drive=it.drive.copy(sort=settings.text("driveSort","name")), listenBrainz=it.listenBrainz.copy(connection=if(settings.bool("lbAuthInvalid")) Connection.InvalidToken else it.listenBrainz.connection,syncEnabled=settings.bool("lbSync"),lastSuccess=settings.text("lbLastSuccess").toLongOrNull(),error=settings.text("lbError").ifBlank { null })) }
+            // The library follows 雲端歌庫 from the settings that just arrived, not from a state that may not have caught up yet.
+            val cloudMode=settings.text("cloudLibrary","drive")
+            if(cloudMode!=lastCloudMode) { lastCloudMode=cloudMode; mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks())) } }
             updateSearch(false); updateRanks(); lastTrack?.let { loadLyrics(it) }
             // Off the main thread: the first call also starts WorkManager.
             viewModelScope.launch(Dispatchers.IO) { WorkScheduler.periodicSync(app,settings.bool("lbSync")); WorkScheduler.cancelIncremental(app) }
@@ -155,7 +159,7 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
                 if(event.key=="minDuration") require(event.value.toFloatOrNull()?.let {it>=0f && it.isFinite()}==true)
                 if(event.key=="lbSync" && event.value=="true") require(graph.secrets.get("lb-user")!=null) { "請先驗證 ListenBrainz Token" }
                 graph.settings.set(event.key,event.value)
-                if(event.key=="sort" || event.key=="cloudLibrary") { mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks())) }; updateSearch(false) }
+                if(event.key=="sort") { mutable.update { it.copy(library=it.library.copy(tracks=libraryTracks())) }; updateSearch(false) }
                 if(event.key=="lbSync" && event.value=="true") WorkScheduler.sync(getApplication())
             }
             is UiEvent.Sleep -> graph.playback.setSleep(event.minutes,event.endOfTrack)
