@@ -139,17 +139,23 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
         }
         return out
     }
-    /** Re-reads the chosen libraries, replaces the NAS index (downloaded rows are kept) and returns how many tracks are visible. Nothing changes if any request fails. */
+    /**
+     * Re-reads the chosen libraries, replaces the NAS index and returns how many tracks are visible. Nothing changes if
+     * any request fails. Favourites, songs in a playlist and downloads are never removed. A chosen library that lists
+     * nothing although it had songs (see [nasHeldLibraries]) keeps its songs, and 單曲 keeps showing what it showed.
+     */
     suspend fun sync(roles: NasRoles): Int {
         if(roles.main==null && roles.fallback==null) return 0
         val base=baseUrl()
         val old=dao.tracks().filter { it.source==Source.Nas.name }.associate { it.id to it.model() }
         val main=roles.main?.let { items(base,it,old) }.orEmpty(); val fallback=roles.fallback?.let { items(base,it,old) }.orEmpty()
+        val held=nasHeldLibraries(listOfNotNull(roles.main?.let { it to main.size },roles.fallback?.let { it to fallback.size }).toMap(),old.values.map { it.folder })
         val generation=System.currentTimeMillis()
         // Re-read right before writing: a favourite or download finished during the sync must survive.
         val latest=dao.tracks().filter { it.source==Source.Nas.name }.associateBy { it.id }
-        dao.putTracks((main+fallback).distinctBy { it.track.id }.map { n -> val l=latest[n.track.id]; (if(l==null) n.track else n.track.copy(favorite=l.favorite,offlinePath=l.offlinePath,downloadedVersion=l.downloadedVersion)).row(generation) })
-        dao.finishNasSync(generation)
+        dao.putTracks((main+fallback).distinctBy { it.track.id }.map { n -> keepNasLocalState(n.track,latest[n.track.id]?.model()).row(generation) })
+        dao.finishNasSync(generation,held.map { "nas:$it" })
+        if(held.isNotEmpty()) return libraryIds.size
         val visible=preferMain(main,fallback).map { it.id }.toSet()
         saveLibrary(visible); return visible.size
     }

@@ -215,6 +215,26 @@ class NasTest {
         r.worked("http://a"); r.forget(); assertNull(r.trusted())
     }
 
+    @Test fun anEmptyAnswerFromALibraryWithSongsKeepsItsSongs() {
+        val old = listOf("nas:main", "nas:main", "nas:mp3")
+        // The main library answered with nothing although the index has its songs: a NAS volume not mounted yet.
+        assertEquals(setOf("main"), nasHeldLibraries(mapOf("main" to 0, "mp3" to 12), old))
+        // A library that never had songs may be empty; one that answers keeps nothing back.
+        assertEquals(emptySet<String>(), nasHeldLibraries(mapOf("main" to 3, "new" to 0), old))
+    }
+
+    @Test fun syncKeepsLocalStateAndADownloadedCover() {
+        val fresh = Track("nas:a", "A", uri = "jellyfin://a", artwork = "jellyfin://a/image", source = Source.Nas, remoteVersion = "e2")
+        assertSame(fresh, keepNasLocalState(fresh, null))
+        val saved = fresh.copy(title = "old", favorite = true, offlinePath = "/x.audio", downloadedVersion = "e1", artwork = "monologue-art://embedded?audio=file%3A%2F%2F%2Fx.audio", remoteVersion = "e1")
+        val kept = keepNasLocalState(fresh, saved)
+        assertEquals(fresh.copy(favorite = true, offlinePath = "/x.audio", downloadedVersion = "e1", artwork = saved.artwork), kept)
+        // Not downloaded (or a download without its own cover): the NAS cover.
+        assertEquals("jellyfin://a/image", keepNasLocalState(fresh, saved.copy(offlinePath = null)).artwork)
+        assertEquals("jellyfin://a/image", keepNasLocalState(fresh, saved.copy(artwork = null)).artwork)
+        assertEquals("jellyfin://a/image", keepNasLocalState(fresh, saved.copy(artwork = "jellyfin://a/image")).artwork)
+    }
+
     @Test fun reachFailsFastWhileDown() {
         var t = 5_000L; val r = NasReach({ t })
         assertFalse(r.isDown()); r.allFailed(); assertTrue(r.isDown()); t += 29_000

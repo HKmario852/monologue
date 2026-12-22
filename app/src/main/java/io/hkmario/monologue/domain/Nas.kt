@@ -58,6 +58,24 @@ fun preferMain(main: List<NasItem>, fallback: List<NasItem>): List<Track> {
     return main.map { it.track } + fallback.filter { f -> if(f.recordingId!=null) f.recordingId !in recordings else nasKey(f.track) !in keys }.map { it.track }
 }
 
+/**
+ * Chosen libraries (id to how many songs they just listed) that answered with nothing although the index has songs
+ * from them ([oldFolders]: the folder of every NAS row): a NAS volume not mounted yet after a reboot, or a library
+ * being rebuilt, not an emptied library. A sync keeps their songs as they are.
+ */
+fun nasHeldLibraries(listed: Map<String, Int>, oldFolders: Collection<String>): Set<String> =
+    listed.filter { (id, count) -> count==0 && "nas:$id" in oldFolders }.keys
+
+/**
+ * A song as the NAS just listed it, with what only this phone knows from [saved] (its row before the sync): favourite,
+ * download, and the downloaded file's own cover, so a downloaded song keeps its cover while the NAS is unreachable.
+ */
+fun keepNasLocalState(fresh: Track, saved: Track?): Track {
+    saved ?: return fresh
+    val ownCover = saved.artwork?.takeIf { saved.offlinePath!=null && !it.startsWith("jellyfin://") }
+    return fresh.copy(favorite = saved.favorite, offlinePath = saved.offlinePath, downloadedVersion = saved.downloadedVersion, artwork = ownCover ?: fresh.artwork)
+}
+
 private fun encoded(value: Any) = java.net.URLEncoder.encode(value.toString(), "UTF-8")
 private fun query(vararg params: Pair<String, Any>) = params.joinToString("&") { (k, v) -> "$k=" + encoded(v) }
 

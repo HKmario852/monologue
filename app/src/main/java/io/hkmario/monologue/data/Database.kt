@@ -33,7 +33,8 @@ data class ListenEvent(@PrimaryKey val id: String, val instanceId: String, val t
     @Query("UPDATE tracks SET offlinePath=:path, downloadedVersion=:version WHERE id=:id") suspend fun offline(id: String, path: String?, version: String?)
     @Query("DELETE FROM tracks WHERE source='Local' AND scanGeneration!=:generation") suspend fun finishScan(generation: Long)
     @Query("DELETE FROM tracks WHERE source='Local'") suspend fun clearLocalIndex()
-    @Query("DELETE FROM tracks WHERE source='Nas' AND scanGeneration!=:generation AND offlinePath IS NULL") suspend fun finishNasSync(generation: Long)
+    /** Drops NAS songs the last sync didn't list, except favourites, songs in a playlist, downloads and the songs of [keepFolders] (libraries held back, see nasHeldLibraries). */
+    @Query("DELETE FROM tracks WHERE source='Nas' AND scanGeneration!=:generation AND offlinePath IS NULL AND favorite=0 AND id NOT IN (SELECT trackId FROM playlist_entries) AND folder NOT IN (:keepFolders)") suspend fun finishNasSync(generation: Long, keepFolders: List<String>)
     @Query("SELECT * FROM playlists ORDER BY name") fun observePlaylists(): Flow<List<PlaylistRow>>
     @Query("SELECT * FROM playlist_entries ORDER BY position") fun observePlaylistEntries(): Flow<List<PlaylistEntryRow>>
     @Query("SELECT * FROM playlists") suspend fun playlists(): List<PlaylistRow>
