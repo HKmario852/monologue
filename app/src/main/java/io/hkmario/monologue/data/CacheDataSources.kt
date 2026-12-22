@@ -28,7 +28,10 @@ class SafeCacheSink(private val store: StreamCache): DataSink {
  * open-ended request the network keeps filling the socket buffers with the rest of the file while the player waits,
  * so a song skipped after a few seconds still cost most of its size in data (measured: a whole 4.5 MB file within
  * 2 s of starting). The length comes from the first response's Content-Range, so duration and seeking still work.
- * A server that ignores Range (no Content-Range) is read in one request, as before.
+ * A server that ignores Range (no Content-Range) is read in one request, as before. A live Jellyfin transcode does
+ * (measured: 200, Accept-Ranges: none, from the start whatever the Range): once this source has seen that, its later
+ * opens (a seek, the cache resuming a stream) ask once for the rest instead of a range first, so each costs one
+ * transcode job rather than two. OkHttpDataSource skips to the position itself on a 200.
  */
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 class ChunkedDataSource(private val upstream: DataSource,private val chunk: Long=512L*1024): DataSource {
@@ -42,9 +45,11 @@ class ChunkedDataSource(private val upstream: DataSource,private val chunk: Long
     private var opened=false
     /** The server ignored Range: the rest comes in one response. */
     private var whole=false
+    /** This stream's server ignored Range before: don't ask for a range again. */
+    private var rangesIgnored=false
     override fun addTransferListener(transferListener: TransferListener)=upstream.addTransferListener(transferListener)
     override fun open(dataSpec: DataSpec): Long {
-        spec=dataSpec; position=dataSpec.position; whole=false
+        spec=dataSpec; position=dataSpec.position; whole=rangesIgnored
         end=if(dataSpec.length==unset) unset else dataSpec.position+dataSpec.length
         openRange()
         return if(end==unset) unset else end-dataSpec.position
@@ -60,7 +65,7 @@ class ChunkedDataSource(private val upstream: DataSource,private val chunk: Long
         opened=true; got=0
         val total=upstream.responseHeaders.entries.firstOrNull { it.key.equals("Content-Range",true) }?.value?.firstOrNull()?.substringAfterLast('/')?.trim()?.toLongOrNull()
         if(total!=null) { if(end==unset || total<end) end=total }
-        else if(!whole) { upstream.close(); opened=false; whole=true; return openRange() }
+        else if(!whole) { upstream.close(); opened=false; whole=true; rangesIgnored=true; return openRange() }
         left=if(length==unset) Long.MAX_VALUE else length
         return true
     }

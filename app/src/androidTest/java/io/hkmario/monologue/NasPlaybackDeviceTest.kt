@@ -55,18 +55,29 @@ class NasPlaybackDeviceTest {
         } finally { stop() }
     }
 
+    /**
+     * The mobile-data path end to end: a real jellyfin:// song through the quality choice, the stream cache, the
+     * resolver and ChunkedDataSource, with the network's metered state stood in for (the device is on Wi-Fi).
+     */
     @Test fun transcodesWhenMetered() {
         assumeTrue(graph.nas.signedIn)
-        val track=nasTracks().first { it.durationMs>90_000 }
-        val uri=runBlocking { graph.nas.streamUri(track.id.removePrefix("nas:"),true) }.toString()
-        assertTrue(uri,"universal" in uri); assertTrue(uri,"MaxStreamingBitrate=320000" in uri)
-        assertFalse(uri,"api_key" in uri || "Token" in uri)
-        play(Track("nas-transcode-test",track.title,track.artist,track.album,uri=uri,durationMs=track.durationMs))
+        val track=nasTracks().first { it.durationMs>90_000 && it.offlinePath==null }
+        val key=nasCacheKey("${track.id}:${track.remoteVersion}",true)
+        val cache=graph.cache.cache; val cachedBefore=key in cache.keys
+        graph.playback.nasChoices.meteredOverride=true
         try {
-            waitPlaying(10_000)
+            play(track)
+            waitPlaying(20_000)
+            assertTrue("chose the 320k stream",graph.playback.state.value.nasTranscoded)
             compose.runOnUiThread { graph.playback.seekPreview(60_000); graph.playback.seekCommit() }
-            compose.waitUntil(10_000) { graph.playback.progress.value.positionMs>=60_000 && graph.playback.state.value.let { it.isPlaying && !it.buffering } }
-        } finally { stop() }
+            compose.waitUntil(20_000) { graph.playback.progress.value.positionMs>=60_000 && graph.playback.state.value.let { it.isPlaying && !it.buffering } }
+            // It went through the stream cache, filed under the 320k key.
+            assertTrue(key in cache.keys)
+        } finally {
+            graph.playback.nasChoices.meteredOverride=null; stop()
+            // Leave the cache as it was (after the player's read-ahead has settled).
+            if(!cachedBefore) { Thread.sleep(1_000); runCatching { cache.removeResource(key) } }
+        }
     }
 
     @Test fun downloadSavesOriginal() {

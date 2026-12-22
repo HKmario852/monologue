@@ -64,6 +64,17 @@ class ChunkedStreamDeviceTest {
         assertTrue(bounded.requests.all { it.second <= 4_000 })
     }
 
+    /** A live Jellyfin transcode answers 200 with no Content-Range: once seen, later opens (seeks, the cache resuming) ask once, not twice. */
+    @Test fun aServerThatIgnoredRangesIsNotAskedForARangeAgain() {
+        val server = FakeServer(file, ranges = false)
+        val source = ChunkedDataSource(server, chunk = 4_000)
+        readAll(source, DataSpec(Uri.EMPTY))
+        assertEquals(2, server.requests.size)
+        val (_, bytes) = readAll(source, DataSpec.Builder().setUri(Uri.EMPTY).setPosition(9_000).build())
+        assertArrayEquals(file.copyOfRange(9_000, file.size), bytes)
+        assertEquals(listOf(0L to 4_000L, 0L to C.LENGTH_UNSET.toLong(), 9_000L to C.LENGTH_UNSET.toLong()), server.requests)
+    }
+
     @Test fun aServerThatIgnoresRangesIsReadOnce() {
         val server = FakeServer(file, ranges = false)
         val (_, bytes) = readAll(ChunkedDataSource(server, chunk = 4_000), DataSpec(Uri.EMPTY))

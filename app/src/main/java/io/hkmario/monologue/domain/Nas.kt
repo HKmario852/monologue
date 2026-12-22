@@ -117,9 +117,11 @@ fun nasImagePath(itemId: String): String = "Items/${encoded(itemId)}/Images/Prim
  */
 class NasStreamChoices(private val max: Int = 256) {
     private val chosen = LinkedHashMap<String, Boolean>()
+    /** Tests only: stands in for the network's metered state, so the 320k path can run end to end on Wi-Fi. Not a setting. */
+    @androidx.annotation.VisibleForTesting @Volatile var meteredOverride: Boolean? = null
     fun choose(entry: String, metered: () -> Boolean): Boolean {
         of(entry)?.let { return it }
-        val fresh = metered()   // a Binder call: read outside the lock that publish() on the main thread takes
+        val fresh = meteredOverride ?: metered()   // a Binder call: read outside the lock that publish() on the main thread takes
         return synchronized(this) { chosen[entry] ?: fresh.also { chosen[entry] = it; if(chosen.size>max) chosen.remove(chosen.keys.first()) } }
     }
     @Synchronized fun of(entry: String): Boolean? = chosen[entry]
