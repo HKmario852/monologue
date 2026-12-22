@@ -26,7 +26,7 @@ class SettingsRepository(private val context: Context) {
         context.settingsStore.edit { prefs -> safe.forEach { (k,v) -> prefs[stringPreferencesKey(k)] = v } }
     }
     companion object {
-        val allowedSettings = setOf("audioQuality","audioProvider","updateRepository","theme","dynamic","navigation","banner","vinyl","nowPlayingArt","reduceMotion","language","restoreQueue","autoplay","resumeInterruption","noisyPause","speed","offlineFirst","mobileStreaming","autoScan","hiddenFolders","minDuration","defaultTab","sort","searchHistory","driveRoot","downloadLocation","driveSort","groupSort.Artists","groupSort.Albums","groupSort.Folders","wifiOnly","autoIncremental","pauseBetween","retryCount","downloadNotifications","lyricSize","translations","translationLanguage","onlineLyrics","lyricsBase","autoLyrics","lyricOffset","statistics","timezone","rankPeriod","rankTime","lbSync","sleepFade","eqEnabled")
+        val allowedSettings = setOf("audioQuality","audioProvider","updateRepository","theme","dynamic","navigation","banner","vinyl","nowPlayingArt","reduceMotion","language","restoreQueue","autoplay","resumeInterruption","noisyPause","speed","offlineFirst","mobileStreaming","autoScan","hiddenFolders","minDuration","defaultTab","sort","searchHistory","driveRoot","downloadLocation","driveSort","groupSort.Artists","groupSort.Albums","groupSort.Folders","wifiOnly","autoIncremental","pauseBetween","retryCount","downloadNotifications","lyricSize","translations","translationLanguage","onlineLyrics","lyricsBase","autoLyrics","lyricOffset","statistics","timezone","rankPeriod","rankTime","lbSync","sleepFade","eqEnabled","cloudLibrary","nasHome","nasAway","nasMain","nasFallback")
     }
 }
 /** Credentials only live in encrypted app-private, no-backup storage. No token in DataStore. */
@@ -41,7 +41,7 @@ class SecretStore(context: Context) {
         }.generateKey()
     }
     @Synchronized fun put(name: String, value: String?) {
-        require(name in setOf("listenbrainz", "lb-user", "spotify-token", "spotify-user", "spotify-pkce"))
+        require(name in setOf("listenbrainz", "lb-user", "spotify-token", "spotify-user", "spotify-pkce", "jellyfin-token", "jellyfin-user", "jellyfin-device"))
         val file = File(dir,name)
         if(value == null) { file.delete(); return }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE,key()) }

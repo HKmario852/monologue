@@ -1,0 +1,151 @@
+package io.hkmario.monologue.cloud
+
+import android.content.Context
+import android.net.Network
+import android.net.Uri
+import kotlinx.coroutines.*
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import io.hkmario.monologue.BuildConfig
+import io.hkmario.monologue.data.MusicDao
+import io.hkmario.monologue.data.SecretStore
+import io.hkmario.monologue.data.SettingsRepository
+import io.hkmario.monologue.data.row
+import io.hkmario.monologue.domain.*
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+class NasSignInNeeded: IOException("需要重新登入 NAS")
+class NasUnreachable(cause: Throwable? = null): IOException("連唔到 NAS",cause)
+
+/** Device name for the Authorization header: printable ASCII only (OkHttp rejects anything else), without the quote and backslash that would break the header. */
+internal fun nasDeviceName(model: String?): String = model.orEmpty().filter { it in ' '..'~' && it!='"' && it!='\\' }.trim().ifEmpty { "Android" }
+private fun JSONObject.text(key: String): String? = if(has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
+private fun mimeOf(container: String?): String = container.orEmpty().lowercase().split(',').firstNotNullOfOrNull { when(it.trim()) {
+    "flac" -> "audio/flac"; "mp3" -> "audio/mpeg"; "m4a","mp4","alac" -> "audio/mp4"; "aac" -> "audio/aac"; "ogg","oga" -> "audio/ogg"; "opus" -> "audio/opus"; "wav" -> "audio/wav"; "wma","asf" -> "audio/x-ms-wma"; else -> null } } ?: "audio/mpeg"
+
+/** Maps one Jellyfin Audio item to a [Track]; favorite and download state come from [old]. */
+internal fun jellyfinTrack(item: JSONObject, libraryId: String, old: Track?): NasItem {
+    val id=item.getString("Id")
+    val source=item.optJSONArray("MediaSources")?.optJSONObject(0)
+    val artist=item.text("AlbumArtist") ?: item.optJSONArray("Artists")?.let { a -> (0 until a.length()).firstNotNullOfOrNull { a.optString(it).takeIf { s -> s.isNotBlank() } } } ?: "未知歌手"
+    val track=Track("nas:$id",item.text("Name") ?: id,artist,item.text("Album") ?: "未知專輯","nas:$libraryId","jellyfin://$id",item.optLong("RunTimeTicks")/10_000,"jellyfin://$id/image",Source.Nas,old?.favorite ?: false,old?.offlinePath,item.text("Etag"),old?.downloadedVersion,source?.optLong("Size") ?: 0,null,mimeOf(item.text("Container") ?: source?.text("Container")),driveTimeMs(item.text("DateCreated")).takeIf { it>0 } ?: old?.addedMs ?: 0)
+    val ids=item.optJSONObject("ProviderIds")
+    return NasItem(track,ids?.text("MusicBrainzTrack") ?: ids?.text("MusicBrainzRecording"))
+}
+
+class JellyfinClient(private val context: Context, private val dao: MusicDao, private val secrets: SecretStore, private val settings: SettingsRepository) {
+    private val json="application/json".toMediaType()
+    private val prefs=context.getSharedPreferences("nas-library",Context.MODE_PRIVATE)
+    private val device=nasDeviceName(android.os.Build.MODEL)
+    @Volatile private var token: String? = null
+    @Volatile private var user: String? = null   // "<userId>|<name>"
+    private val loaded by lazy { token=secrets.get("jellyfin-token"); user=secrets.get("jellyfin-user"); true }
+    private val deviceId by lazy { secrets.get("jellyfin-device") ?: UUID.randomUUID().toString().also { secrets.put("jellyfin-device",it) } }
+    @Volatile private var lastWorking: String? = null
+    @Volatile private var quickSecret: String? = null
+    val signedIn: Boolean get() { loaded; return token!=null }
+    val userName: String? get() { loaded; return user?.substringAfter('|')?.takeIf { it.isNotBlank() } }
+    private val userId: String get() { loaded; return user?.substringBefore('|') ?: throw NasSignInNeeded() }
+    /** Track IDs shown in 媒體庫 after preferMain, remembered so they appear before the NAS is reached on the next launch. */
+    @Volatile var libraryIds: Set<String> = prefs.getStringSet("ids",emptySet())!!.toSet(); private set
+    fun saveLibrary(ids: Set<String>) { libraryIds=ids; prefs.edit().putStringSet("ids",ids).apply() }
+    val authInterceptor=Interceptor { chain ->
+        val request=chain.request()
+        if(request.url.host in NasHosts.hosts) { loaded; chain.proceed(request.newBuilder().header("Authorization",jellyfinAuthorization(device,deviceId,BuildConfig.VERSION_NAME,token)).build()) } else chain.proceed(request)
+    }
+    private val plain=httpClient().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).addInterceptor(authInterceptor).build()
+    private val probe=plain.newBuilder().callTimeout(2,TimeUnit.SECONDS).build()
+    init { CoroutineScope(SupervisorJob()+Dispatchers.IO).launch { refreshHosts() } }
+    private fun hostOf(address: String) = runCatching { java.net.URI(address).host }.getOrNull()
+    private suspend fun addresses(): Pair<String?,String?> = settings.snapshot().let { s -> s.text("nasHome").ifBlank { null } to s.text("nasAway").ifBlank { null } }
+    private suspend fun refreshHosts(): Pair<String?,String?> = addresses().also { (h,a) -> NasHosts.hosts=listOfNotNull(h,a).mapNotNull(::hostOf).toSet() }
+    private fun checked(address: String, what: String): String {
+        val n=normalizeNasAddress(address) ?: throw IllegalArgumentException("$what NAS 地址不正確")
+        val u=java.net.URI(n)
+        if(u.scheme=="http" && !isPrivateNasHost(u.host)) throw IllegalArgumentException("只可以用 http 連接私人網絡或 Tailscale 嘅 NAS；其他地址請用 https")
+        return n
+    }
+    suspend fun setAddresses(home: String, away: String?) {
+        val h=checked(home,"家中"); val a=away?.takeIf { it.isNotBlank() }?.let { checked(it,"外出") }
+        settings.set("nasHome",h); settings.set("nasAway",a.orEmpty())
+        lastWorking=null; refreshHosts()
+    }
+    /** Runs a request on the IO dispatcher; a 401/403 drops only the token, any network error becomes [NasUnreachable]. */
+    private suspend fun <T> send(request: Request, client: OkHttpClient = plain, use: (Response) -> T): T = withContext(Dispatchers.IO) {
+        try { client.newCall(request).execute().use { r -> if(!r.isSuccessful) throw failure(r.code); use(r) } }
+        catch(e: IOException) { throw if(e is HttpFailure || e is NasSignInNeeded) e else NasUnreachable(e) }
+    }
+    private fun failure(code: Int): IOException = if(nasFailure(code)==NasFailure.SignIn) { token=null; secrets.put("jellyfin-token",null); NasSignInNeeded() } else HttpFailure(code)
+    private suspend fun get(base: String, path: String, params: Map<String,String> = emptyMap()): JSONObject = send(Request.Builder().url("$base/$path".toHttpUrl().newBuilder().apply { params.forEach { (k,v) -> addQueryParameter(k,v) } }.build()).build()) { JSONObject(it.body?.string() ?: "{}") }
+    private suspend fun post(base: String, path: String, body: JSONObject?): JSONObject = send(Request.Builder().url("$base/$path").post((body?.toString() ?: "{}").toRequestBody(json)).build()) { JSONObject(it.body?.string().orEmpty().ifBlank { "{}" }) }
+    /** First reachable address (last working one first), checked with a 2 s call; remembered for next time. */
+    suspend fun baseUrl(): String {
+        val (home,away)=refreshHosts()
+        for(address in nasAddressOrder(home,away,lastWorking)) {
+            val ok=withContext(Dispatchers.IO) { runCatching { probe.newCall(Request.Builder().url("$address/System/Info/Public").build()).execute().use { it.isSuccessful } }.getOrDefault(false) }
+            if(ok) { lastWorking=address; return address }
+        }
+        throw NasUnreachable()
+    }
+    /** Sign-in answers 401 for a wrong password, which is not "sign in again". */
+    private suspend fun authenticate(path: String, body: JSONObject) {
+        val base=baseUrl()
+        val result=try { post(base,path,body) } catch(e: NasSignInNeeded) { throw IOException("帳戶或密碼不正確") }
+        token=result.getString("AccessToken"); val u=result.getJSONObject("User"); user="${u.getString("Id")}|${u.optString("Name")}"
+        secrets.put("jellyfin-token",token); secrets.put("jellyfin-user",user)
+    }
+    suspend fun signIn(user: String, password: String) = authenticate("Users/AuthenticateByName",JSONObject().put("Username",user).put("Pw",password))
+    suspend fun quickConnectStart(): String { val r=post(baseUrl(),"QuickConnect/Initiate",null); quickSecret=r.getString("Secret"); return r.getString("Code") }
+    /** One check: true once the code was approved in Jellyfin and the sign-in completed; call again while it returns false. */
+    suspend fun quickConnectFinish(): Boolean {
+        val secret=quickSecret ?: throw IOException("請先開始 Quick Connect")
+        if(!get(baseUrl(),"QuickConnect/Connect",mapOf("secret" to secret)).optBoolean("Authenticated")) return false
+        authenticate("Users/AuthenticateWithQuickConnect",JSONObject().put("Secret",secret)); quickSecret=null; return true
+    }
+    /** Clears the credentials only; the index and downloads stay. */
+    fun signOut() { token=null; user=null; quickSecret=null; secrets.put("jellyfin-token",null); secrets.put("jellyfin-user",null) }
+    suspend fun libraries(): List<NasLibrary> {
+        val items=get(baseUrl(),"UserViews",mapOf("userId" to userId)).optJSONArray("Items") ?: return emptyList()
+        return (0 until items.length()).map { items.getJSONObject(it) }.filter { it.optString("CollectionType")=="music" }.map { NasLibrary(it.getString("Id"),it.optString("Name")) }
+    }
+    private suspend fun items(base: String, library: String, old: Map<String,Track>): List<NasItem> {
+        val out=mutableListOf<NasItem>(); var start=0
+        while(true) {
+            val page=get(base,"Items",mapOf("ParentId" to library,"Recursive" to "true","IncludeItemTypes" to "Audio","Fields" to "ProviderIds,Etag,DateCreated,MediaSources,ParentId","StartIndex" to "$start","Limit" to "500","userId" to userId))
+            val list=page.optJSONArray("Items") ?: break
+            for(i in 0 until list.length()) { val o=list.getJSONObject(i); out+=jellyfinTrack(o,library,old["nas:${o.getString("Id")}"]) }
+            start+=list.length()
+            if(list.length()==0 || start>=page.optInt("TotalRecordCount",start)) break
+        }
+        return out
+    }
+    /** Re-reads the chosen libraries, replaces the NAS index (downloaded rows are kept) and returns how many tracks are visible. Nothing changes if any request fails. */
+    suspend fun sync(roles: NasRoles): Int {
+        if(roles.main==null && roles.fallback==null) return 0
+        val base=baseUrl()
+        val old=dao.tracks().filter { it.source==Source.Nas.name }.associate { it.id to it.model() }
+        val main=roles.main?.let { items(base,it,old) }.orEmpty(); val fallback=roles.fallback?.let { items(base,it,old) }.orEmpty()
+        val generation=System.currentTimeMillis()
+        dao.putTracks((main+fallback).distinctBy { it.track.id }.map { it.track.row(generation) })
+        dao.finishNasSync(generation)
+        val visible=preferMain(main,fallback).map { it.id }.toSet()
+        saveLibrary(visible); return visible.size
+    }
+    suspend fun streamUri(itemId: String, metered: Boolean): Uri { val base=baseUrl(); loaded; return Uri.parse("$base/"+nasStreamPath(itemId,metered,userId,deviceId)) }
+    suspend fun version(trackId: String): String {
+        val id=trackId.removePrefix("nas:")
+        return get(baseUrl(),"Items",mapOf("Ids" to id,"Fields" to "Etag","userId" to userId)).optJSONArray("Items")?.optJSONObject(0)?.text("Etag") ?: throw HttpFailure(404)
+    }
+    /** Opens the original file, kept on [network] when given (the download worker's Wi-Fi). */
+    suspend fun download(trackId: String, network: Network? = null): Response = withContext(Dispatchers.IO) {
+        val id=trackId.removePrefix("nas:"); val request=Request.Builder().url("${baseUrl()}/Items/$id/Download").build()
+        val response=try { (network?.let(plain::on) ?: plain).newCall(request).execute() } catch(e: IOException) { throw NasUnreachable(e) }
+        if(!response.isSuccessful) { val code=response.code; response.close(); throw failure(code) }
+        response
+    }
+}

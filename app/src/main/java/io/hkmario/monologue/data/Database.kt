@@ -33,6 +33,7 @@ data class ListenEvent(@PrimaryKey val id: String, val instanceId: String, val t
     @Query("UPDATE tracks SET offlinePath=:path, downloadedVersion=:version WHERE id=:id") suspend fun offline(id: String, path: String?, version: String?)
     @Query("DELETE FROM tracks WHERE source='Local' AND scanGeneration!=:generation") suspend fun finishScan(generation: Long)
     @Query("DELETE FROM tracks WHERE source='Local'") suspend fun clearLocalIndex()
+    @Query("DELETE FROM tracks WHERE source='Nas' AND scanGeneration!=:generation AND offlinePath IS NULL") suspend fun finishNasSync(generation: Long)
     @Query("SELECT * FROM playlists ORDER BY name") fun observePlaylists(): Flow<List<PlaylistRow>>
     @Query("SELECT * FROM playlist_entries ORDER BY position") fun observePlaylistEntries(): Flow<List<PlaylistEntryRow>>
     @Query("SELECT * FROM playlists") suspend fun playlists(): List<PlaylistRow>
