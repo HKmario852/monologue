@@ -13,6 +13,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import io.hkmario.monologue.domain.*
 import io.hkmario.monologue.data.MusicDao
+import io.hkmario.monologue.data.NativeReadGuard
+import io.hkmario.monologue.data.PrefsAttemptLog
 import io.hkmario.monologue.data.row
 import io.hkmario.monologue.BuildConfig
 import kotlinx.collections.immutable.*
@@ -87,11 +89,17 @@ class DriveClient(private val context: Context, private val dao: MusicDao) {
     /** Track IDs under the chosen music folder, remembered so they appear in 媒體庫 before Drive is reached on the next launch. */
     @Volatile var libraryIds: Set<String> = library.getStringSet("ids",emptySet())!!.toSet(); private set
     fun saveLibrary(ids: Set<String>) { libraryIds=ids; library.edit().putStringSet("ids",ids).apply() }
-    fun needsTags(track: Track)=track.source==Source.Drive && tagged.getString(track.id,null)!=track.remoteVersion
+    /** Reads that started but never finished (native abort) are recorded per file version and skipped on later launches. */
+    private val readGuard=NativeReadGuard(PrefsAttemptLog(context.getSharedPreferences("drive-metadata-attempts",Context.MODE_PRIVATE)))
+    private fun attemptKey(track: Track)="${track.id}|${track.remoteVersion}"
+    fun needsTags(track: Track)=track.source==Source.Drive && tagged.getString(track.id,null)!=track.remoteVersion && !readGuard.has(attemptKey(track))
     /** Reads embedded tags once per file version; files without tags are remembered too, so they are not re-read every visit. */
     suspend fun readTags(track: Track): Track? = withContext(Dispatchers.IO) {
         if(!needsTags(track)) return@withContext null
-        val found=readDriveTags(context,plain,accessToken(),track)
+        val token=accessToken(); val key=attemptKey(track)
+        // Network/auth failures are retryable, so only they release the marker; a native abort or other failure keeps it.
+        val outcome=try { readGuard.run(key,clearOnReturn=false) { Pair(readDriveTags(context,plain,token,track),Unit) } } catch(e: IOException) { readGuard.clear(key); throw e } ?: return@withContext null
+        val found=outcome.first
         val latest=dao.track(track.id)
         val result=if(found!=null && latest!=null) latest.copy(title=found.title,artist=found.artist,album=found.album,durationMs=found.durationMs,artwork=found.artwork).also { dao.putTrack(it) }.model() else null
         tagged.edit().putString(track.id,track.remoteVersion).apply()

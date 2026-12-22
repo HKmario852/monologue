@@ -18,6 +18,7 @@ import io.hkmario.monologue.domain.*
 
 class MediaScanner(private val context: Context, private val dao: MusicDao, private val settings: SettingsRepository) {
     private val mutex=Mutex()
+    private val readGuard=NativeReadGuard(PrefsAttemptLog(context.getSharedPreferences("scan-attempts",Context.MODE_PRIVATE)))
     suspend fun scan() = mutex.withLock { withContext(Dispatchers.IO) {
         val generation=System.currentTimeMillis()
         val prefs=settings.snapshot()
@@ -53,14 +54,25 @@ class MediaScanner(private val context: Context, private val dao: MusicDao, priv
                     else if(name.endsWith(".lrc",true)) localLyrics+=name.substringBeforeLast('.').lowercase() to DocumentsContract.buildDocumentUriUsingTree(tree,id)
                     else if(mime.startsWith("audio/")) {
                         val uri=DocumentsContract.buildDocumentUriUsingTree(tree,id)
+                        val key="saf:$uri"; val old=dao.track(key)
+                        // A file whose native tag read aborted the process earlier (same uri, size and mtime) is listed by file name, untagged.
+                        val attempt="$uri|${c.getLong(3)}|${c.getLong(4)}"
+                        if(readGuard.has(attempt)) {
+                            audioByStem[name.substringBeforeLast('.').lowercase()]=key
+                            dao.putTrack(TrackRow(key,name.substringBeforeLast('.'),old?.artist ?: "未知歌手",old?.album ?: "未知專輯",path,uri.toString(),old?.durationMs ?: 0,null,"Local",favorite=old?.favorite ?: false,bytes=c.getLong(3),mime=mime,scanGeneration=generation,addedMs=c.getLong(4)))
+                            continue
+                        }
                         val retriever=MediaMetadataRetriever()
                         try {
-                            retriever.setDataSource(context,uri)
-                            val duration=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
-                            if(duration < minimum) continue
-                            val key="saf:$uri"; val old=dao.track(key);audioByStem[name.substringBeforeLast('.').lowercase()]=key
-                            dao.putTrack(TrackRow(key,retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: name,retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "未知歌手",retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: "未知專輯",path,uri.toString(),duration,embeddedArtwork(uri.toString()),"Local",favorite=old?.favorite ?: false,bytes=c.getLong(3),mime=mime,scanGeneration=generation,addedMs=c.getLong(4)))
-                        } catch(e: RuntimeException) { /* Unsupported or corrupt audio is excluded from this scan. */ } finally { retriever.release() }
+                            readGuard.run(attempt,clearOnReturn=true) {
+                                retriever.setDataSource(context,uri)
+                                val duration=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+                                if(duration >= minimum) {
+                                    audioByStem[name.substringBeforeLast('.').lowercase()]=key
+                                    dao.putTrack(TrackRow(key,retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: name,retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "未知歌手",retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: "未知專輯",path,uri.toString(),duration,embeddedArtwork(uri.toString()),"Local",favorite=old?.favorite ?: false,bytes=c.getLong(3),mime=mime,scanGeneration=generation,addedMs=c.getLong(4)))
+                                }
+                            }
+                        } catch(e: RuntimeException) { readGuard.clear(attempt) /* Unsupported or corrupt audio is excluded from this scan; a Java exception means the process survived. */ } finally { retriever.release() }
                     }
                 }
             }
