@@ -13,16 +13,20 @@ class NasTest {
         assertEquals("https://nas.tail1234.ts.net", normalizeNasAddress("https://nas.tail1234.ts.net/"))
         assertNull(normalizeNasAddress(""))
         assertNull(normalizeNasAddress("not a host"))
+        assertEquals("http://nas.ts.net:8096", normalizeNasAddress("http://User:pw@NAS.ts.net:8096/x"))
+        assertNull(normalizeNasAddress("ftp://192.168.0.7"))
     }
 
     @Test fun refusesPublicCleartext() {
         val hosts = setOf("192.168.0.7", "100.101.1.2")
         assertTrue(cleartextAllowed("http", "192.168.0.7", hosts))
         assertTrue(cleartextAllowed("http", "100.101.1.2", hosts))
+        assertTrue(cleartextAllowed("http", "192.168.0.7", setOf("192.168.0.7")))
         assertFalse(cleartextAllowed("http", "192.168.0.8", hosts))
         assertFalse(cleartextAllowed("http", "192.168.0.7.evil.com", hosts))
         assertTrue(cleartextAllowed("https", "example.com", emptySet()))
         assertFalse(isPrivateNasHost("8.8.8.8"))
+        assertFalse(isPrivateNasHost("010.0.0.1"))
         assertFalse(isPrivateNasHost("172.15.0.1"))
         assertTrue(isPrivateNasHost("172.16.0.1"))
         assertFalse(isPrivateNasHost("100.63.255.255"))
@@ -58,7 +62,7 @@ class NasTest {
 
     @Test fun cacheKeyDiffersByQuality() {
         assertNotEquals(nasCacheKey("abc", true), nasCacheKey("abc", false))
-        assertFalse(nasCacheKey("abc", true).contains("oken"))
+        for(k in listOf(nasCacheKey("abc", true), nasCacheKey("abc", false))) { assertFalse(k.contains("Token")); assertFalse(k.contains("api_key")) }
     }
 
     @Test fun streamPathsCarryNoToken() {

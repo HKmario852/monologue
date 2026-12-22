@@ -24,10 +24,10 @@ fun normalizeNasAddress(input: String): String? {
 fun isPrivateNasHost(host: String): Boolean {
     val h = host.lowercase(Locale.ROOT)
     if(h.endsWith(".ts.net")) return true
-    val p = h.split('.').map { it.takeIf { s -> s.isNotEmpty() && s.all(Char::isDigit) }?.toIntOrNull() }
+    val p = h.split('.').map { it.takeIf { s -> s.isNotEmpty() && s.all { c -> c in '0'..'9' } && (s.length==1 || s[0]!='0') }?.toIntOrNull() }
     if(p.size!=4 || p.any { it==null || it>255 }) return false
     val a = p[0]!!; val b = p[1]!!
-    return a==10 || a==172 && b in 16..31 || a==192 && b==168 || a==100 && b in 64..127
+    return a==10 || a==172 && b in 16..31 || a==192 && b==168 || a==100 && b in 64..127 // 100.64.0.0/10 (Tailscale)
 }
 
 fun cleartextAllowed(scheme: String, host: String, nasHosts: Set<String>): Boolean = when(scheme.lowercase(Locale.ROOT)) {
