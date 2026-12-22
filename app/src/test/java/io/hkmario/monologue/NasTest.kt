@@ -1,6 +1,7 @@
 package io.hkmario.monologue
 
 import io.hkmario.monologue.domain.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -63,6 +64,62 @@ class NasTest {
     @Test fun cacheKeyDiffersByQuality() {
         assertNotEquals(nasCacheKey("abc", true), nasCacheKey("abc", false))
         for(k in listOf(nasCacheKey("abc", true), nasCacheKey("abc", false))) { assertFalse(k.contains("Token")); assertFalse(k.contains("api_key")) }
+    }
+
+    @Test fun cacheKeyCarriesVersionAndQuality() {
+        assertEquals("nas:abc:v1:320k", nasCacheKey("nas:abc:v1", true))
+        assertEquals("nas:abc:v1:original", nasCacheKey("nas:abc:v1", false))
+        assertNotEquals(nasCacheKey("nas:abc:v1", false), nasCacheKey("nas:abc:v2", false))
+        // The key comes from the quality marked on the URI, the same mark the URL is built from.
+        assertEquals("nas:abc:v1:320k", nasStreamKey("jellyfin://abc?q=320k", "nas:abc:v1"))
+        assertEquals("nas:abc:v1:original", nasStreamKey("jellyfin://abc?q=original", "nas:abc:v1"))
+        assertEquals("nas:abc:320k", nasStreamKey("jellyfin://abc?q=320k", null))
+        assertNull(nasStreamKey("jellyfin://abc?entry=e1", "nas:abc:v1"))
+        assertNull(nasStreamKey("https://www.googleapis.com/drive/v3/files/x?alt=media", "drive:x:3"))
+        assertEquals(setOf("nas:abc:v1:320k", "nas:abc:v1:original"), cacheKeysToPin("nas:abc:v1"))
+        assertEquals(setOf("drive:x:3"), cacheKeysToPin("drive:x:3"))
+        assertEquals(emptySet<String>(), cacheKeysToPin(null))
+    }
+
+    @Test fun streamRefsCarryEntryAndQuality() {
+        assertEquals(NasStreamRef("abc"), nasStreamRef("jellyfin://abc"))
+        val queued = NasStreamRef("abc", entry = "e-1")
+        assertEquals("jellyfin://abc?entry=e-1", queued.toString())
+        assertEquals(queued, nasStreamRef(queued.toString()))
+        assertEquals("jellyfin://abc?q=320k", NasStreamRef("abc", metered = true).toString())
+        assertEquals(NasStreamRef("abc", metered = true), nasStreamRef("jellyfin://abc?q=320k"))
+        assertEquals(NasStreamRef("abc", metered = false), nasStreamRef("jellyfin://abc?q=original"))
+        assertNull(nasStreamRef("jellyfin://abc?q=other")?.metered)
+        assertNull(nasStreamRef("jellyfin://abc/image"))
+        assertNull(nasStreamRef("jellyfin://"))
+        assertNull(nasStreamRef("https://abc"))
+        assertEquals("abc", nasImageId("jellyfin://abc/image"))
+        assertNull(nasImageId("jellyfin://abc"))
+        assertNull(nasImageId("https://abc/image"))
+        assertEquals("Items/abc/Images/Primary?maxWidth=600", nasImagePath("abc"))
+    }
+
+    @Test fun qualityIsChosenOncePerQueuedSong() {
+        val choices = NasStreamChoices(max = 2)
+        var metered = false
+        assertFalse(choices.choose("e1") { metered })
+        metered = true
+        // A seek, or a retry after Wi-Fi gave way to mobile data, keeps the stream the song started with.
+        assertFalse(choices.choose("e1") { metered })
+        assertTrue(choices.choose("e2") { metered })
+        assertEquals(false, choices.of("e1"))
+        assertTrue(choices.choose("e3") { metered })
+        assertNull(choices.of("e1"))
+        assertEquals(true, choices.of("e3"))
+    }
+
+    @Test fun streamUrlsAreEncodedForJellyfin() {
+        val t = nasStreamPath("abc", true, "u1", "d-1")
+        assertEquals("Audio/abc/universal?UserId=u1&DeviceId=d-1&Container=mp3%2Caac%2Cm4a%7Caac&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&MaxStreamingBitrate=320000", t)
+        val url = "http://192.168.0.7:8096/$t".toHttpUrl()
+        assertEquals("mp3,aac,m4a|aac", url.queryParameter("Container"))
+        assertEquals("http://192.168.0.7:8096/$t", url.toString())
+        assertEquals("Audio/abc/stream?static=true&DeviceId=d-1", nasStreamPath("abc", false, "u1", "d-1"))
     }
 
     @Test fun streamPathsCarryNoToken() {

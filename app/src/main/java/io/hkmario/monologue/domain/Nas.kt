@@ -55,11 +55,49 @@ fun preferMain(main: List<NasItem>, fallback: List<NasItem>): List<Track> {
     return main.map { it.track } + fallback.filter { f -> if(f.recordingId!=null) f.recordingId !in recordings else nasKey(f.track) !in keys }.map { it.track }
 }
 
-fun nasStreamPath(itemId: String, metered: Boolean, userId: String, deviceId: String): String =
-    if(metered) "Audio/$itemId/universal?UserId=$userId&DeviceId=$deviceId&Container=mp3,aac,m4a|aac&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3&MaxStreamingBitrate=$NAS_TRANSCODE_BPS"
-    else "Audio/$itemId/stream?static=true&DeviceId=$deviceId"
+private fun encoded(value: Any) = java.net.URLEncoder.encode(value.toString(), "UTF-8")
+private fun query(vararg params: Pair<String, Any>) = params.joinToString("&") { (k, v) -> "$k=" + encoded(v) }
 
-fun nasCacheKey(itemId: String, metered: Boolean): String = "nas:$itemId:" + if(metered) "320k" else "original"
+/** Path and query (no leading slash, no token) of the original, or of a 320 kbps transcode on a metered network; values are percent-encoded ("|" as %7C). */
+fun nasStreamPath(itemId: String, metered: Boolean, userId: String, deviceId: String): String = "Audio/${encoded(itemId)}/" +
+    if(metered) "universal?" + query("UserId" to userId, "DeviceId" to deviceId, "Container" to "mp3,aac,m4a|aac", "TranscodingContainer" to "mp3", "TranscodingProtocol" to "http", "AudioCodec" to "mp3", "MaxStreamingBitrate" to NAS_TRANSCODE_BPS)
+    else "stream?" + query("static" to "true", "DeviceId" to deviceId)
+
+/** Cache key of one quality of one version of a song: [trackKey] is the song's own key ("nas:<itemId>:<Etag>"). */
+fun nasCacheKey(trackKey: String, metered: Boolean): String = "$trackKey:" + if(metered) "320k" else "original"
+
+/**
+ * A jellyfin://<itemId> stream: queued as `?entry=<queue entry>`, then marked `?q=320k` or `?q=original` when the
+ * player opens it. The cache key and the URL are both read from that one mark, so a network change between the two
+ * can never file a transcode under the original's key. [metered] is null until the quality is chosen.
+ */
+data class NasStreamRef(val itemId: String, val entry: String? = null, val metered: Boolean? = null) {
+    override fun toString() = "jellyfin://$itemId" + listOfNotNull(entry?.let { "entry=$it" }, metered?.let { "q=" + if(it) "320k" else "original" }).joinToString("&").let { if(it.isEmpty()) "" else "?$it" }
+}
+fun nasStreamRef(uri: String): NasStreamRef? {
+    if(!uri.startsWith("jellyfin://")) return null
+    val rest = uri.removePrefix("jellyfin://"); val id = rest.substringBefore('?')
+    if(id.isEmpty() || '/' in id || '#' in id) return null
+    val q = rest.substringAfter('?', "").split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+    return NasStreamRef(id, q["entry"], when(q["q"]) { "320k" -> true; "original" -> false; else -> null })
+}
+/** The cache key of a marked NAS stream (null for anything else): [trackKey] plus the marked quality. */
+fun nasStreamKey(uri: String, trackKey: String?): String? = nasStreamRef(uri)?.let { r -> r.metered?.let { nasCacheKey(trackKey ?: "nas:${r.itemId}", it) } }
+/** Cache keys to protect while a song with [key] (its MediaItem cache key) plays: a NAS song is stored under one key per quality. */
+fun cacheKeysToPin(key: String?): Set<String> = when { key==null -> emptySet(); key.startsWith("nas:") -> setOf(nasCacheKey(key, true), nasCacheKey(key, false)); else -> setOf(key) }
+/** The item of a cover URI "jellyfin://<itemId>/image", or null. */
+fun nasImageId(uri: String): String? = uri.takeIf { it.startsWith("jellyfin://") && it.endsWith("/image") }?.removePrefix("jellyfin://")?.removeSuffix("/image")?.takeIf { it.isNotEmpty() && '/' !in it && '?' !in it }
+fun nasImagePath(itemId: String): String = "Items/${encoded(itemId)}/Images/Primary?maxWidth=600"
+
+/**
+ * The quality each queued song streams at (true: 320k transcode), chosen the first time it opens and then kept, so a
+ * seek or a retry after Wi-Fi gave way to mobile data reads the same stream; the next song gets a fresh choice.
+ */
+class NasStreamChoices(private val max: Int = 256) {
+    private val chosen = LinkedHashMap<String, Boolean>()
+    @Synchronized fun choose(entry: String, metered: () -> Boolean): Boolean = chosen[entry] ?: metered().also { chosen[entry] = it; if(chosen.size>max) chosen.remove(chosen.keys.first()) }
+    @Synchronized fun of(entry: String): Boolean? = chosen[entry]
+}
 
 fun jellyfinAuthorization(device: String, deviceId: String, version: String, token: String?): String =
     "MediaBrowser Client=\"Monologue\", Device=\"$device\", DeviceId=\"$deviceId\", Version=\"$version\"" + if(token!=null) ", Token=\"$token\"" else ""

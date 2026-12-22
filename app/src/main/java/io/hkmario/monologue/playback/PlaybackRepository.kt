@@ -32,6 +32,8 @@ class PlaybackRepository(private val graph: AppGraph) {
     val sleep=MutableStateFlow(SleepTimerUiState())
     val equalizer=MutableStateFlow(EqualizerUiState())
     val vinyl=VinylClock()
+    /** The quality each queued NAS song streams at, chosen by the player when it first opens (see nasChosen). */
+    val nasChoices=NasStreamChoices()
     private var eq: Equalizer?=null
     private var eqSession=0
     private var preferences=AppSettingsUiState()
@@ -172,7 +174,7 @@ class PlaybackRepository(private val graph: AppGraph) {
             lastPlaying=player?.isPlaying==true
             meter.update(SystemClock.elapsedRealtime(),System.currentTimeMillis(),false)
             progress.value=PlaybackProgress(entryId=mediaItem?.mediaId)
-            graph.cache.pin(setOfNotNull(mediaItem?.localConfiguration?.customCacheKey))
+            graph.cache.pin(cacheKeysToPin(mediaItem?.localConfiguration?.customCacheKey))
             if(deferred!=null) handler.post {
                 if(deferred.id!=player?.currentMediaItem?.mediaId) remove(deferred.id)
                 else if(reason==Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
@@ -212,7 +214,11 @@ class PlaybackRepository(private val graph: AppGraph) {
             }
         }
         override fun onAudioSessionIdChanged(audioSessionId: Int) { attachEq(audioSessionId) }
-        override fun onPlayerError(error: PlaybackException) { state.value=state.value.copy(phase=Phase.Error,error="播放失敗：${error.errorCodeName}。請檢查檔案、授權及音訊格式。") }
+        override fun onPlayerError(error: PlaybackException) {
+            // 連唔到 NAS / 需要重新登入 NAS say what to do; other failures keep the general message.
+            val nas=generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is io.hkmario.monologue.cloud.NasUnreachable || it is io.hkmario.monologue.cloud.NasSignInNeeded }
+            state.value=state.value.copy(phase=Phase.Error,error=nas?.let { "播放失敗：${it.message}" } ?: "播放失敗：${error.errorCodeName}。請檢查檔案、授權及音訊格式。")
+        }
     }
     /** The stretch of listening going on now, kept in memory between writes. */
     private var segment: ListenEvent?=null
@@ -254,13 +260,14 @@ class PlaybackRepository(private val graph: AppGraph) {
         progress.value=progress.value.copy(entryId=entry?.id,positionMs=p.currentPosition,bufferedMs=p.bufferedPosition)
         val format=p.audioFormat
         val quality=format?.let {f->listOfNotNull(f.sampleMimeType, f.bitrate.takeIf {it>0}?.let {"${it/1000} kbps"}, f.sampleRate.takeIf {it>0}?.let {"$it Hz"}, f.channelCount.takeIf {it>0}?.let {"$it 聲道"}).joinToString(" · ")}
-        state.value=NowPlayingUiState(if(p.playerError!=null) Phase.Error else if(entry==null) Phase.Empty else Phase.Ready,entry,p.isPlaying || gapPending,p.playbackState==Player.STATE_BUFFERING,p.isCurrentMediaItemSeekable,p.duration.coerceAtLeast(0),p.shuffleModeEnabled,p.repeatMode,p.playbackParameters.speed,if(p.playerError!=null) state.value.error else null,audioFormat=quality)
+        state.value=NowPlayingUiState(if(p.playerError!=null) Phase.Error else if(entry==null) Phase.Empty else Phase.Ready,entry,p.isPlaying || gapPending,p.playbackState==Player.STATE_BUFFERING,p.isCurrentMediaItemSeekable,p.duration.coerceAtLeast(0),p.shuffleModeEnabled,p.repeatMode,p.playbackParameters.speed,if(p.playerError!=null) state.value.error else null,audioFormat=quality,nasTranscoded=entry?.let { nasChoices.of(it.id) }==true)
     }
     private fun item(entry: QueueEntry): MediaItem {
         val t=entry.track
         val offline=t.offlinePath?.let(::File)?.takeIf { it.isFile && it.length()>0 }
-        val uri=if(preferences.bool("offlineFirst",true) && offline!=null) Uri.fromFile(offline) else if(t.source==Source.Online) Uri.parse(t.uri).buildUpon().appendQueryParameter("quality",preferences.text("audioQuality","best")).build() else Uri.parse(t.uri)
-        return MediaItem.Builder().setMediaId(entry.id).setUri(uri).setCustomCacheKey(if(t.source==Source.Drive) "${t.id}:${t.remoteVersion}" else if(t.source==Source.Online) "${t.id}:${t.remoteVersion}:${preferences.text("audioQuality","best")}" else t.id)
+        val nas=nasStreamRef(t.uri)?.takeIf { t.source==Source.Nas }
+        val uri=if(preferences.bool("offlineFirst",true) && offline!=null) Uri.fromFile(offline) else if(t.source==Source.Online) Uri.parse(t.uri).buildUpon().appendQueryParameter("quality",preferences.text("audioQuality","best")).build() else if(nas!=null) Uri.parse(nas.copy(entry=entry.id).toString()) else Uri.parse(t.uri)
+        return MediaItem.Builder().setMediaId(entry.id).setUri(uri).setCustomCacheKey(if(t.source==Source.Drive || t.source==Source.Nas) "${t.id}:${t.remoteVersion}" else if(t.source==Source.Online) "${t.id}:${t.remoteVersion}:${preferences.text("audioQuality","best")}" else t.id)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(t.title).setArtist(t.artist).setAlbumTitle(t.album).setArtworkUri(t.artwork?.let(Uri::parse)).build()).build()
     }
     fun play(tracks: List<Track>) {

@@ -20,15 +20,22 @@ class PlaybackService: MediaSessionService() {
     private val graph get()=(application as MonologueApp).graph
     override fun onCreate() {
         super.onCreate()
-        val http=OkHttpDataSource.Factory(graph.drive.streamingClient).setUserAgent("monologue/${BuildConfig.VERSION_NAME}")
+        val http=OkHttpDataSource.Factory(graph.drive.streamingClient.newBuilder().addInterceptor(graph.nas.authInterceptor).build()).setUserAgent("monologue/${BuildConfig.VERSION_NAME}")
         val upstream=DefaultDataSource.Factory(this,http)
         // Streams are fetched half a megabyte at a time, so a skipped song does not keep downloading in the background.
         val network=DefaultDataSource.Factory(this,androidx.media3.datasource.DataSource.Factory {ChunkedDataSource(http.createDataSource())})
-        val resolved=androidx.media3.datasource.ResolvingDataSource.Factory(network) {spec->spec.withUri(graph.online.resolveUri(spec.uri))}
+        // A NAS song arrives here marked with its quality (see chosen below) and becomes the original or the 320k transcode URL.
+        val resolved=androidx.media3.datasource.DataSource.Factory {
+            androidx.media3.datasource.ResolvingDataSource(network.createDataSource(),StreamResolver({nas->runBlocking {graph.nas.streamUri(nas.itemId,nas.metered ?: throw java.io.IOException("NAS 串流未選定音質"))}},graph.online::resolveUri))
+        }
         val cached=CacheDataSource.Factory().setCache(graph.cache.cache).setUpstreamDataSourceFactory(resolved)
             .setCacheWriteDataSinkFactory {SafeCacheSink(graph.cache)}
+            .setCacheKeyFactory(::streamCacheKey)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        val player=ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DataSource.Factory {RoutedDataSource(upstream,cached)}))
+        // The quality of a NAS song is chosen here, once per queued song, before the cache key and the URL are made from it.
+        val connectivity=getSystemService(android.net.ConnectivityManager::class.java)
+        val chosen=androidx.media3.datasource.ResolvingDataSource.Factory(cached) {spec->nasChosen(spec,graph.playback.nasChoices) {connectivity.isActiveNetworkMetered}}
+        val player=ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DataSource.Factory {RoutedDataSource(upstream,chosen)}))
             // 上一首 always goes to the previous song (in the app, the notification and on headphones), never back to the start.
             .setMaxSeekToPreviousPositionMs(Long.MAX_VALUE)
             // Keep 20–30 s ahead rather than Media3's 50 s: enough to ride out a weak signal, and less wasted on a skip.
@@ -37,8 +44,8 @@ class PlaybackService: MediaSessionService() {
         player.setHandleAudioBecomingNoisy(true)
         player.setWakeMode(C.WAKE_MODE_NETWORK)
         exo=player
-        // Covers kept inside downloaded or local audio files need their own loader (see EmbeddedArtworkBitmapLoader).
-        val artwork=androidx.media3.session.CacheBitmapLoader(EmbeddedArtworkBitmapLoader(this,androidx.media3.datasource.DataSourceBitmapLoader(this)))
+        // Covers kept inside downloaded or local audio files, and NAS covers, need their own loader (see EmbeddedArtworkBitmapLoader).
+        val artwork=androidx.media3.session.CacheBitmapLoader(EmbeddedArtworkBitmapLoader(this,androidx.media3.datasource.DataSourceBitmapLoader(this)) {graph.nas.image(it)})
         session=MediaSession.Builder(this,player).setBitmapLoader(artwork).setSessionActivity(PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
         graph.playback.attach(player)
     }

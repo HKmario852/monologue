@@ -96,7 +96,7 @@ import java.time.format.DateTimeFormatter
                         ActionIcon(if(track?.favorite==true) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,"收藏歌曲",track!=null) { track?.let { onEvent(UiEvent.Favorite(it)) } }
                     }
                     if(!compact) state.player.audioFormat?.let {Text(it,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                    if(!compact) track?.let { Text(when { it.offlinePath!=null -> "✓ 已下載"; it.source==Source.Online -> "音訊來源：${providerLabel(it.folder)}"; it.source==Source.Drive -> "☁ 線上串流"; else -> "本機音樂" },style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.tertiary,modifier=Modifier.padding(vertical=4.dp)) }
+                    if(!compact) track?.let { Text(when { it.offlinePath!=null -> "✓ 已下載"; it.source==Source.Online -> "音訊來源：${providerLabel(it.folder)}"; it.source==Source.Drive -> "☁ 線上串流"; it.source==Source.Nas -> if(player.nasTranscoded) "NAS · 已轉碼 320k" else "NAS · 串流"; else -> "本機音樂" },style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.tertiary,modifier=Modifier.padding(vertical=4.dp)) }
                     if(player.buffering) Text("正在緩衝…",style=MaterialTheme.typography.bodySmall)
                     player.error?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) }
                     Scrubber(player,progress,onEvent)

@@ -3,6 +3,10 @@ package io.hkmario.monologue.data
 import android.net.Uri
 import androidx.media3.datasource.*
 import androidx.media3.datasource.cache.*
+import io.hkmario.monologue.domain.NasStreamChoices
+import io.hkmario.monologue.domain.NasStreamRef
+import io.hkmario.monologue.domain.nasStreamKey
+import io.hkmario.monologue.domain.nasStreamRef
 
 /** Cache write refusal must not interrupt upstream playback. No writes can exceed admitted space. */
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
@@ -78,14 +82,44 @@ class ChunkedDataSource(private val upstream: DataSource,private val chunk: Long
     override fun close() { try { if(opened) upstream.close() } finally { opened=false; spec=null } }
 }
 
-/** Local audio and permanent downloads bypass streaming cache completely. */
+/**
+ * Marks a queued NAS stream (jellyfin://<id>?entry=…) with its quality: the 320k transcode on a metered network, the
+ * original otherwise, chosen once per queued song by [choices]. Everything downstream (cache key and URL) reads that
+ * mark. Other streams pass through unchanged.
+ */
+@androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
+fun nasChosen(spec: DataSpec,choices: NasStreamChoices,metered: () -> Boolean): DataSpec {
+    val ref=nasStreamRef(spec.uri.toString())?.takeIf { it.metered==null } ?: return spec
+    val chosen=ref.entry?.let { choices.choose(it,metered) } ?: metered()
+    return spec.withUri(Uri.parse(NasStreamRef(ref.itemId,metered=chosen).toString()))
+}
+/** Media3's default cache key, except a marked NAS stream: its song key (id and Etag) plus the marked quality. */
+@androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
+fun streamCacheKey(spec: DataSpec): String = nasStreamKey(spec.uri.toString(),spec.key) ?: spec.key ?: spec.uri.toString()
+
+/**
+ * Turns a marked NAS stream into its URL with [nas] (everything else goes through [other]) but reports the jellyfin://
+ * URI back: the cache remembers the URI a stream reports and reuses it, and the NAS URL's address changes between
+ * home and away. One per data source, as it remembers the stream it opened.
+ */
+@androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
+class StreamResolver(private val nas: (NasStreamRef) -> Uri,private val other: (Uri) -> Uri): ResolvingDataSource.Resolver {
+    private var asked: Uri?=null
+    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+        val ref=nasStreamRef(dataSpec.uri.toString()); asked=dataSpec.uri.takeIf { ref!=null }
+        return dataSpec.withUri(if(ref==null) other(dataSpec.uri) else nas(ref))
+    }
+    override fun resolveReportedUri(uri: Uri): Uri = asked ?: uri
+}
+
+/** Local audio and permanent downloads bypass streaming cache completely; https and NAS streams go through it. */
 @androidx.annotation.OptIn(markerClass=[androidx.media3.common.util.UnstableApi::class])
 class RoutedDataSource(private val local: DataSource.Factory,private val remote: DataSource.Factory): DataSource {
     private var current: DataSource?=null
     private val listeners=mutableListOf<TransferListener>()
     override fun addTransferListener(transferListener: TransferListener) {listeners+=transferListener}
     override fun open(dataSpec: DataSpec): Long {
-        val source=(if(dataSpec.uri.scheme=="https") remote else local).createDataSource()
+        val source=(if(dataSpec.uri.scheme=="https" || dataSpec.uri.scheme=="jellyfin") remote else local).createDataSource()
         current=source;listeners.forEach(source::addTransferListener);return source.open(dataSpec)
     }
     override fun read(buffer: ByteArray,offset: Int,length: Int): Int=current?.read(buffer,offset,length) ?: -1

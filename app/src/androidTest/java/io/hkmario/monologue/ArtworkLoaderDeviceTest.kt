@@ -7,6 +7,7 @@ import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.hkmario.monologue.data.EmbeddedArtworkBitmapLoader
+import io.hkmario.monologue.data.NasArtworkFetcher
 import io.hkmario.monologue.data.embeddedArtwork
 import org.junit.Assert.*
 import org.junit.Test
@@ -41,5 +42,23 @@ class ArtworkLoaderDeviceTest {
         assertEquals(64, bitmap.width)
         assertEquals(Color.RED, bitmap.getPixel(32, 32))
         file.delete()
+    }
+
+    /** NAS covers (jellyfin://<id>/image) come through the signed-in client, in the app and on the media controls. */
+    @Test fun nasCoversReachTheAppAndTheMediaControls() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val png = ByteArrayOutputStream().also { Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val asked = mutableListOf<String>()
+        val image: suspend (String) -> ByteArray = { asked += it; png }
+        val bitmap = EmbeddedArtworkBitmapLoader(context, DataSourceBitmapLoader(context), image).loadBitmap(Uri.parse("jellyfin://abc123/image")).get(10, TimeUnit.SECONDS)
+        assertEquals(Color.BLUE, bitmap.getPixel(16, 16))
+        val loader = coil.ImageLoader(context)
+        val options = coil.request.Options(context)
+        val factory = NasArtworkFetcher.Factory(image)
+        assertNull(factory.create(Uri.parse("jellyfin://abc123"), options, loader))
+        assertNull(factory.create(Uri.parse("https://example.com/abc123/image"), options, loader))
+        val result = kotlinx.coroutines.runBlocking { factory.create(Uri.parse("jellyfin://abc123/image"), options, loader)!!.fetch() } as coil.fetch.SourceResult
+        assertArrayEquals(png, result.source.source().readByteArray())
+        assertEquals(listOf("abc123", "abc123"), asked)
     }
 }

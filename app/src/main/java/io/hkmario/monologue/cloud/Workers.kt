@@ -74,7 +74,11 @@ class DownloadWorker(context: Context, parameters: WorkerParameters): CoroutineW
                 val digest=MessageDigest.getInstance("MD5")
                 var bytes=0L; var lastProgress=0L
                 val track=dao.track(item.trackId)?.model() ?: error("找不到待下載歌曲")
-                (if(track.source==Source.Online) graph.online.http.on(net).newCall(okhttp3.Request.Builder().url(graph.online.resolveUri(android.net.Uri.parse(track.uri)).toString()).build()).execute().also {if(!it.isSuccessful) {it.close();error("音源下載失敗 HTTP ${it.code}")}} else graph.drive.download(item.trackId,net)).use { response ->
+                (when(track.source) {
+                    Source.Online -> graph.online.http.on(net).newCall(okhttp3.Request.Builder().url(graph.online.resolveUri(android.net.Uri.parse(track.uri)).toString()).build()).execute().also {if(!it.isSuccessful) {it.close();error("音源下載失敗 HTTP ${it.code}")}}
+                    Source.Nas -> graph.nas.download(item.trackId,net)   // always the original file
+                    else -> graph.drive.download(item.trackId,net)
+                }).use { response ->
                     val body=response.body ?: error("下載回應沒有內容")
                     body.byteStream().use { input ->
                         java.io.FileOutputStream(temporary).use { output ->
@@ -96,6 +100,7 @@ class DownloadWorker(context: Context, parameters: WorkerParameters): CoroutineW
                 val checksum=digest.digest().joinToString("") { "%02x".format(it) }
                 require(item.checksum==null || checksum.equals(item.checksum,true)) { "下載 checksum 驗證失敗" }
                 require(track.source!=Source.Drive || graph.drive.version(item.trackId)==item.version) {"下載期間遠端檔案已更新；請重新整理後重試"}
+                require(track.source!=Source.Nas || graph.nas.version(item.trackId)==item.version) {"下載期間 NAS 檔案已更新；請重新整理後重試"}
                 val target=File(directory,"${item.id}.audio")
                 Files.move(temporary.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE)
                 graph.db.withTransaction {

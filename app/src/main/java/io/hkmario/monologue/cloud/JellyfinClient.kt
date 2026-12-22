@@ -144,6 +144,8 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
         saveLibrary(visible); return visible.size
     }
     suspend fun streamUri(itemId: String, metered: Boolean): Uri { val base=baseUrl(); loaded; return Uri.parse("$base/"+nasStreamPath(itemId,metered,userId,deviceId)) }
+    /** The cover of [itemId] (jellyfin://<id>/image), at most 600 px wide. */
+    suspend fun image(itemId: String): ByteArray = send(Request.Builder().url("${baseUrl()}/"+nasImagePath(itemId)).build()) { it.body?.bytes() ?: ByteArray(0) }
     suspend fun version(trackId: String): String {
         val id=trackId.removePrefix("nas:")
         return parsed { get(baseUrl(),"Items",mapOf("Ids" to id,"Fields" to "Etag","userId" to userId)).optJSONArray("Items")?.optJSONObject(0)?.text("Etag") } ?: throw HttpFailure(404)
