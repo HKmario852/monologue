@@ -68,15 +68,38 @@ class NasTest {
         }
     }
 
-    @Test fun differentRecordingsAreNotPaired() {
+    @Test fun pairsByIdThenByName() {
         val main = listOf(item("m1", "Bull's Eye", "A", "rec1"), item("m2", "Same", "B", "r2"), item("m3", "Same", "B", "r3"))
         val fallback = listOf(
             item("f1", "x", "y", "rec1"),
             item("f2", "ＢＵＬＬ'Ｓ ＥＹＥ", "a", null),
-            item("f3", "Same", "B", "other"),
             item("f4", "Unmatched", "Z", null),
+            item("f5", "Unmatched too", "Z", "rec9"),
         )
-        assertEquals(listOf("nas:m1", "nas:m2", "nas:m3", "nas:f3", "nas:f4"), preferMain(main, fallback).map { it.id })
+        assertEquals(listOf("nas:m1", "nas:m2", "nas:m3", "nas:f4", "nas:f5"), preferMain(main, fallback).map { it.id })
+    }
+
+    // Seen on the real NAS: the FLAC and MP3 copies of one song (same title, artist and length) carried different
+    // MusicBrainz track ids, one per release. The name still pairs them, as the spec's second match key says.
+    @Test fun differentIdsSameNameArePaired() {
+        val main = listOf(item("m1", "ANGER/ANGER", "MYTH & ROID", "release-a"))
+        val fallback = listOf(item("f1", "ANGER/ANGER", "MYTH & ROID", "release-b"))
+        assertEquals(listOf("nas:m1"), preferMain(main, fallback).map { it.id })
+    }
+
+    // The MP3 copies were tagged with MusicBrainz ids and the FLAC rips were not: a recording id on one side only
+    // must not stop the title and artist from pairing them.
+    @Test fun recordingIdOnOneSideStillPairsByName() {
+        val main = listOf(item("m1", "ALIVE", "ClariS", null), item("m2", "Fallen", "EGOIST", "rec2"))
+        val fallback = listOf(item("f1", "Alive", "claris", "rec1"), item("f2", "Fallen", "EGOIST", null), item("f3", "Other", "Z", "rec3"))
+        assertEquals(listOf("nas:m1", "nas:m2", "nas:f3"), preferMain(main, fallback).map { it.id })
+    }
+
+    // A release's track id differs between a single and an album; the recording id is what both copies share.
+    @Test fun recordingIdPreferredOverReleaseTrackId() {
+        assertEquals("rec", nasRecordingId(recording = "rec", track = "trk"))
+        assertEquals("trk", nasRecordingId(recording = null, track = "trk"))
+        assertNull(nasRecordingId(recording = null, track = null))
     }
 
     @Test fun cacheKeyDiffersByQuality() {

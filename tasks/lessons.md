@@ -65,3 +65,7 @@ Rules learned from the user's corrections in this project.
   (root shell, not over adb) and delete the rule afterwards.
 - **A per-instance memo in a Media3 DataSource doesn't survive**: RoutedDataSource builds a new upstream chain on every
   open, so per-song knowledge (e.g. "this server ignores Range") must live in a shared map keyed by URI.
+- **Check NAS pairing against the real libraries, not only fixtures**: the FLAC and MP3 copies carried different
+  MusicBrainz *track* ids (one per release), so an "ids win over names" rule left 240+ duplicates in 單曲. After a
+  library change, compare the 單曲 count with main + unpaired fallback (MuMu root: sqlite3 on monologue.db plus
+  shared_prefs/nas-library.xml) before calling pairing verified.

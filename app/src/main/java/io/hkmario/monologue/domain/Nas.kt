@@ -51,11 +51,18 @@ fun chooseNasRoles(libraries: List<NasLibrary>, savedMain: String?, savedFallbac
 
 private fun nasKey(t: Track) = normalize(t.title) + "\u0000" + normalize(t.artist)
 
-/** All main items, plus fallback items not paired with one: same recording id, or (when the fallback has none) same normalized title and artist. */
+/** The id two copies of one recording share: MusicBrainz's recording id, else its release track id (which differs between a single and an album). */
+fun nasRecordingId(recording: String?, track: String?): String? = recording ?: track
+
+/**
+ * All main items, plus fallback items not paired with one: the same recording id, or else the same normalized title
+ * and artist. Differing ids don't block a name match: the ids may be release track ids, which differ between copies
+ * of one recording on a single and an album.
+ */
 fun preferMain(main: List<NasItem>, fallback: List<NasItem>): List<Track> {
     val recordings = main.mapNotNull { it.recordingId }.toSet()
     val keys = main.map { nasKey(it.track) }.toSet()
-    return main.map { it.track } + fallback.filter { f -> if(f.recordingId!=null) f.recordingId !in recordings else nasKey(f.track) !in keys }.map { it.track }
+    return main.map { it.track } + fallback.filterNot { f -> f.recordingId in recordings || nasKey(f.track) in keys }.map { it.track }
 }
 
 /**

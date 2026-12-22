@@ -35,7 +35,7 @@ internal fun jellyfinTrack(item: JSONObject, libraryId: String, old: Track?): Na
     val artist=item.text("AlbumArtist") ?: item.optJSONArray("Artists")?.let { a -> (0 until a.length()).firstNotNullOfOrNull { a.optString(it).takeIf { s -> s.isNotBlank() } } } ?: "未知歌手"
     val track=Track("nas:$id",item.text("Name") ?: id,artist,item.text("Album") ?: "未知專輯","nas:$libraryId","jellyfin://$id",item.optLong("RunTimeTicks")/10_000,"jellyfin://$id/image",Source.Nas,old?.favorite ?: false,old?.offlinePath,item.text("Etag"),old?.downloadedVersion,source?.optLong("Size") ?: 0,null,mimeOf(item.text("Container") ?: source?.text("Container")),driveTimeMs(item.text("DateCreated")).takeIf { it>0 } ?: old?.addedMs ?: 0)
     val ids=item.optJSONObject("ProviderIds")
-    return NasItem(track,ids?.text("MusicBrainzTrack") ?: ids?.text("MusicBrainzRecording"))
+    return NasItem(track,nasRecordingId(recording=ids?.text("MusicBrainzRecording"),track=ids?.text("MusicBrainzTrack")))
 }
 
 /** Marks a sign-in request: it carries the Jellyfin header without a token, whatever server it goes to. */
