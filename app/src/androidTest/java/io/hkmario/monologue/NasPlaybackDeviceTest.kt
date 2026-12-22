@@ -71,24 +71,54 @@ class NasPlaybackDeviceTest {
 
     @Test fun downloadSavesOriginal() {
         assumeTrue(graph.nas.signedIn)
-        val track=nasTracks().firstOrNull { it.mime=="audio/flac" && it.offlinePath==null }
-        assumeTrue("no FLAC left to download",track!=null); track!!
+        val undownloaded=nasTracks().filter { it.offlinePath==null }
+        // A FLAC if there is one; otherwise the smallest song, to keep the run short.
+        val track=undownloaded.filter { it.mime=="audio/flac" }.minByOrNull { it.bytes } ?: undownloaded.filter { it.bytes>0 }.minByOrNull { it.bytes }
+        assumeTrue("no undownloaded NAS song",track!=null); track!!
         val dao=graph.db.dao()
-        runBlocking { graph.downloads.enqueue(listOf(track)) }
-        compose.waitUntil(300_000) { runBlocking { dao.downloads().any { it.trackId==track.id && it.status in setOf(DownloadStatus.Complete.name,DownloadStatus.Failed.name) } } }
-        val row=runBlocking { dao.downloads().last { it.trackId==track.id } }
-        assertEquals(row.error,DownloadStatus.Complete.name,row.status)
-        val file=File(runBlocking { dao.track(track.id) }!!.offlinePath!!)
-        assertEquals(track.bytes,file.length())
-        assertEquals("fLaC",String(file.inputStream().use { s -> ByteArray(4).also { s.read(it) } }))
+        val rowsBefore=runBlocking { dao.downloads() }.map { it.id }.toSet()
+        try {
+            runBlocking { graph.downloads.enqueue(listOf(track)) }
+            compose.waitUntil(300_000) { runBlocking { dao.downloads().any { it.trackId==track.id && it.status in setOf(DownloadStatus.Complete.name,DownloadStatus.Failed.name) } } }
+            val row=runBlocking { dao.downloads().last { it.trackId==track.id } }
+            assertEquals(row.error,DownloadStatus.Complete.name,row.status)
+            val file=File(runBlocking { dao.track(track.id) }!!.offlinePath!!)
+            assertEquals(track.bytes,file.length())
+            val head=file.inputStream().use { s -> ByteArray(4).also { s.read(it) } }
+            when(track.mime) {
+                "audio/flac" -> assertEquals("fLaC",String(head))
+                else -> assertTrue("not MPEG audio: ${head.joinToString { "%02x".format(it) }}",String(head,0,3)=="ID3" || (head[0].toInt() and 0xFF)==0xFF && (head[1].toInt() and 0xE0)==0xE0)
+            }
+        } finally {
+            // Leave the emulator as it was: no downloaded file, no offline marker, no download rows from this run.
+            runBlocking {
+                val added=dao.downloads().filter { it.id !in rowsBefore }
+                dao.track(track.id)?.offlinePath?.let { File(it).delete() }
+                graph.cache.offlineRoots.forEach { root -> added.forEach { File(root,"${it.id}.audio").delete() } }
+                dao.offline(track.id,track.offlinePath,track.downloadedVersion)
+                graph.db.openHelper.writableDatabase.execSQL("DELETE FROM downloads WHERE trackId=? AND id NOT IN (${rowsBefore.joinToString(",") { "?" }.ifEmpty { "''" }})",(listOf<Any>(track.id)+rowsBefore).toTypedArray())
+            }
+        }
     }
 
     @Test fun coversLoadThroughTheSignedInClient() {
         assumeTrue(graph.nas.signedIn)
-        val track=nasTracks().first()
-        val bytes=runBlocking { graph.nas.image(track.id.removePrefix("nas:")) }
+        var coverless: Track?=null
+        var found: Pair<Track,ByteArray>?=null
+        for(t in nasTracks().take(10)) {
+            val result=runCatching { runBlocking { graph.nas.image(t.id.removePrefix("nas:")) } }
+            if(result.isSuccess) { found=t to result.getOrThrow(); break } else if(coverless==null) coverless=t
+        }
+        val loader=EmbeddedArtworkBitmapLoader(app,androidx.media3.datasource.DataSourceBitmapLoader(app),graph.nas::image)
+        // A song without a cover fails cleanly instead of hanging.
+        coverless?.let { t ->
+            val future=loader.loadBitmap(Uri.parse(t.artwork))
+            assertTrue(runCatching { future.get(20,java.util.concurrent.TimeUnit.SECONDS) }.exceptionOrNull() is java.util.concurrent.ExecutionException)
+        }
+        assumeTrue("none of the first 10 songs has a cover",found!=null); found!!
+        val (track,bytes)=found
         assertNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size))
-        val bitmap=EmbeddedArtworkBitmapLoader(app,androidx.media3.datasource.DataSourceBitmapLoader(app),graph.nas::image).loadBitmap(Uri.parse(track.artwork)).get(20,java.util.concurrent.TimeUnit.SECONDS)
+        val bitmap=loader.loadBitmap(Uri.parse(track.artwork)).get(20,java.util.concurrent.TimeUnit.SECONDS)
         assertTrue(bitmap.width>0)
     }
 
