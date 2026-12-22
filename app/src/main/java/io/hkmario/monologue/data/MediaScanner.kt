@@ -58,7 +58,7 @@ class MediaScanner(private val context: Context, private val dao: MusicDao, priv
                         val size=c.getLong(3); val modified=c.getLong(4); val stem=name.substringBeforeLast('.').lowercase()
                         // Unchanged file (same uri, size, mtime): reuse the cached row; no native read and no marker write.
                         if(old!=null && old.uri==uri.toString() && old.bytes==size && old.addedMs==modified) {
-                            if(old.durationMs < minimum) continue
+                            if(!meetsMinimumDuration(old.durationMs,minimum)) continue
                             audioByStem[stem]=key
                             dao.putTrack(old.copy(folder=path,scanGeneration=generation))
                             continue
@@ -67,7 +67,7 @@ class MediaScanner(private val context: Context, private val dao: MusicDao, priv
                         val attempt="$uri|$size|$modified"
                         if(readGuard.has(attempt)) {
                             val knownDuration=old?.durationMs ?: 0
-                            if(knownDuration < minimum) continue
+                            if(!meetsMinimumDuration(knownDuration,minimum)) continue
                             audioByStem[stem]=key
                             dao.putTrack(TrackRow(key,name.substringBeforeLast('.'),old?.artist ?: "未知歌手",old?.album ?: "未知專輯",path,uri.toString(),knownDuration,null,"Local",favorite=old?.favorite ?: false,bytes=size,mime=mime,scanGeneration=generation,addedMs=modified))
                             continue

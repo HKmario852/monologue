@@ -2,6 +2,9 @@ package io.hkmario.monologue.data
 
 import android.content.SharedPreferences
 
+/** Whether a song of [durationMs] passes 最短長度 ([minimum]); 0 means unknown (a file listed by name after a native read crash) and passes. */
+fun meetsMinimumDuration(durationMs: Long, minimum: Long): Boolean = durationMs==0L || durationMs>=minimum
+
 /** Durable record of native reads that were started; survives a process abort. */
 interface AttemptLog {
     fun has(key: String): Boolean

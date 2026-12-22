@@ -51,12 +51,16 @@ internal fun nasTokenFor(request: Request, token: String?, bound: (String) -> Bo
  * Adds the Jellyfin header to requests for the NAS hosts only, with a 5 s connect timeout so a dead home or away
  * address fails in seconds rather than the client's usual 20. A NAS request that fails (not one cancelled, as when a
  * song is skipped) calls [unreachable], so the next request probes the addresses again instead of trusting this one.
+ * With [signInNeeded] (the player's streams), a 401 calls it and fails as [NasSignInNeeded], so playback says to
+ * sign in again rather than showing a bare HTTP error; other callers word a 401 themselves.
  */
-internal fun nasInterceptor(authorization: (Request) -> String, unreachable: () -> Unit) = Interceptor { chain ->
+internal fun nasInterceptor(authorization: (Request) -> String, signInNeeded: (() -> Unit)? = null, unreachable: () -> Unit) = Interceptor { chain ->
     val request=chain.request()
     if(request.url.host !in NasHosts.hosts) return@Interceptor chain.proceed(request)
-    try { chain.withConnectTimeout(5,TimeUnit.SECONDS).proceed(request.newBuilder().header("Authorization",authorization(request)).build()) }
+    val response=try { chain.withConnectTimeout(5,TimeUnit.SECONDS).proceed(request.newBuilder().header("Authorization",authorization(request)).build()) }
     catch(e: IOException) { if(!chain.call().isCanceled()) unreachable(); throw e }
+    if(response.code==401 && signInNeeded!=null) { response.body?.close(); signInNeeded(); throw NasSignInNeeded() }
+    response
 }
 
 class JellyfinClient(private val context: Context, private val dao: MusicDao, private val secrets: SecretStore, private val settings: SettingsRepository) {
@@ -78,9 +82,10 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
     private val reach=NasReach(System::currentTimeMillis)
     /** The server the token belongs to; kept with the credentials (no-backup storage), so a backup can't carry or change it. */
     private val binding by lazy { NasServerBinding(secrets.get("jellyfin-server")) { secrets.put("jellyfin-server",it) } }
-    /** Also on the player's streaming client, so a stream or cover that fails makes the next request probe again. */
-    val authInterceptor=nasInterceptor({ request -> loaded; jellyfinAuthorization(device,deviceId,BuildConfig.VERSION_NAME,nasTokenFor(request,token,binding::mayCarryToken)) }) { reach.forget() }
-    private val plain=httpClient().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).addInterceptor(authInterceptor).build()
+    private fun authorization(request: Request): String { loaded; return jellyfinAuthorization(device,deviceId,BuildConfig.VERSION_NAME,nasTokenFor(request,token,binding::mayCarryToken)) }
+    /** On the player's streaming client: a stream that fails makes the next request probe again, and a 401 (the server, already matched by its Id, refused the token) signs out like a refused call. */
+    val authInterceptor=nasInterceptor(::authorization,signInNeeded={ dropToken() }) { reach.forget() }
+    private val plain=httpClient().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).addInterceptor(nasInterceptor(::authorization) { reach.forget() }).build()
     /** No auth interceptor: /System/Info/Public needs no token, and a probe must never carry it. */
     private val probe=httpClient().connectTimeout(2,TimeUnit.SECONDS).callTimeout(2,TimeUnit.SECONDS).build()
     init { CoroutineScope(SupervisorJob()+Dispatchers.IO).launch { runCatching { refreshHosts() } } }
@@ -103,7 +108,9 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
         try { plain.newCall(request).execute().use { r -> if(!r.isSuccessful) throw failure(r.code,auth); if(!auth) binding.worked(nasOrigin(request.url)); parsed { use(r) } } }
         catch(e: IOException) { if(e is HttpFailure || e is NasSignInNeeded || e.cause is org.json.JSONException) throw e; reach.forget(); throw NasUnreachable(e) }
     }
-    private fun failure(code: Int, auth: Boolean = false): IOException = if(nasFailure(code)==NasFailure.SignIn) { if(!auth) { token=null; secrets.put("jellyfin-token",null) }; NasSignInNeeded() } else HttpFailure(code)
+    private fun failure(code: Int, auth: Boolean = false): IOException = if(nasFailure(code)==NasFailure.SignIn) { if(!auth) dropToken(); NasSignInNeeded() } else HttpFailure(code)
+    /** Jellyfin refused the token: forget it (the account and server stay, so the page asks to sign in again). */
+    private fun dropToken() { token=null; secrets.put("jellyfin-token",null) }
     private fun Request.Builder.signIn(auth: Boolean) = apply { if(auth) tag(NoToken::class.java,NoToken) }
     private suspend fun get(base: String, path: String, params: Map<String,String> = emptyMap(), auth: Boolean = false): JSONObject = send(Request.Builder().url("$base/$path".toHttpUrl().newBuilder().apply { params.forEach { (k,v) -> addQueryParameter(k,v) } }.build()).signIn(auth).build(),auth) { JSONObject(it.body?.string() ?: "{}") }
     private suspend fun post(base: String, path: String, body: JSONObject?, auth: Boolean = false): JSONObject = send(Request.Builder().url("$base/$path").post((body?.toString() ?: "{}").toRequestBody(json)).signIn(auth).build(),auth) { JSONObject(it.body?.string().orEmpty().ifBlank { "{}" }) }
@@ -129,9 +136,9 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
     /** For a request the user made (重試, playing a song): the next call probes the NAS now, even inside the fail-fast window. Automatic loads (covers, opening the page) keep failing fast. */
     fun retry() = reach.retry()
     /** Sign-in answers 401 for a wrong password, which is not "sign in again" and must not clear a valid token. */
-    private suspend fun authenticate(path: String, body: JSONObject) {
+    private suspend fun authenticate(path: String, body: JSONObject, quickConnect: Boolean) {
         val base=baseUrl()
-        val result=try { post(base,path,body,auth=true) } catch(e: NasSignInNeeded) { throw IOException("帳戶或密碼不正確") }
+        val result=try { post(base,path,body,auth=true) } catch(e: NasSignInNeeded) { throw IOException(nasSignInRefused(quickConnect)) }
         parsed {
             val t=result.getString("AccessToken"); val u=result.getJSONObject("User"); val info="${u.getString("Id")}|${u.optString("Name")}"
             // The token belongs to the server that issued it: bind first, so it never goes anywhere else.
@@ -139,13 +146,17 @@ class JellyfinClient(private val context: Context, private val dao: MusicDao, pr
             token=t; user=info; secrets.put("jellyfin-token",t); secrets.put("jellyfin-user",info)
         }
     }
-    suspend fun signIn(user: String, password: String) = authenticate("Users/AuthenticateByName",JSONObject().put("Username",user).put("Pw",password))
-    suspend fun quickConnectStart(): String { val r=post(baseUrl(),"QuickConnect/Initiate",null,auth=true); return parsed { quickSecret=r.getString("Secret"); r.getString("Code") } }
+    suspend fun signIn(user: String, password: String) = authenticate("Users/AuthenticateByName",JSONObject().put("Username",user).put("Pw",password),quickConnect=false)
+    suspend fun quickConnectStart(): String {
+        val r=try { post(baseUrl(),"QuickConnect/Initiate",null,auth=true) } catch(e: NasSignInNeeded) { throw IOException("無法開始 Quick Connect：請確認 Jellyfin 已啟用 Quick Connect") }
+        return parsed { quickSecret=r.getString("Secret"); r.getString("Code") }
+    }
     /** One check: true once the code was approved in Jellyfin and the sign-in completed; call again while it returns false. */
     suspend fun quickConnectFinish(): Boolean {
         val secret=quickSecret ?: throw IOException("請先開始 Quick Connect")
-        if(!get(baseUrl(),"QuickConnect/Connect",mapOf("secret" to secret),auth=true).optBoolean("Authenticated")) return false
-        authenticate("Users/AuthenticateWithQuickConnect",JSONObject().put("Secret",secret)); quickSecret=null; return true
+        val state=try { get(baseUrl(),"QuickConnect/Connect",mapOf("secret" to secret),auth=true) } catch(e: NasSignInNeeded) { throw IOException(nasSignInRefused(quickConnect=true)) }
+        if(!state.optBoolean("Authenticated")) return false
+        authenticate("Users/AuthenticateWithQuickConnect",JSONObject().put("Secret",secret),quickConnect=true); quickSecret=null; return true
     }
     /** Clears the credentials only; the index and downloads stay. */
     fun signOut() { token=null; user=null; quickSecret=null; secrets.put("jellyfin-token",null); secrets.put("jellyfin-user",null); binding.signedOut() }

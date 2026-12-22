@@ -196,7 +196,8 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
             is UiEvent.NasRoles -> nasSync(NasRoles(event.main,event.fallback?.takeIf { it!=event.main }))
             UiEvent.NasDownloadOpen -> launch {
                 val n=state.value.nas
-                val unsaved=n.tracks.filter { (n.open==null || it.folder=="nas:${n.open}") && it.offlinePath==null }
+                // Exactly the songs the button counts.
+                val unsaved=n.songsInScope().filter { it.offlinePath==null }
                 if(unsaved.isEmpty()) return@launch
                 if(!n.reachable) { effectsChannel.send(UiEffect.Message("連唔到 NAS")); return@launch }
                 queueDownloads(unsaved)
@@ -448,11 +449,16 @@ class AppViewModel(app: Application): AndroidViewModel(app) {
         }
     }
     private var playerNasFailure: NasFailure?=null
-    /** A song that failed because the NAS can't be reached marks it unreachable, so its rows say so; the next good sync clears it. */
+    /** A song that failed because the NAS can't be reached marks it unreachable, so its rows say so (the next good sync clears it); one refused with 401 shows the sign-in state. */
     private fun nasFromPlayer(failure: NasFailure?) {
         if(failure==playerNasFailure) return
         playerNasFailure=failure
-        if(failure==NasFailure.Unreachable) mutable.update { it.copy(nas=it.nas.copy(reachable=false)) }
+        when(failure) {
+            NasFailure.Unreachable -> mutable.update { it.copy(nas=it.nas.copy(reachable=false)) }
+            // The stream's 401 already dropped the token: the NAS page shows 需要重新登入 NAS.
+            NasFailure.SignIn -> nasIdentity()
+            else -> {}
+        }
     }
     private fun nasSaveAddresses(home: String,away: String) {
         viewModelScope.launch { nasLock.withLock {

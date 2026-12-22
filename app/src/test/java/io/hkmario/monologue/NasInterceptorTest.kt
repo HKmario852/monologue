@@ -1,6 +1,7 @@
 package io.hkmario.monologue
 
 import io.hkmario.monologue.cloud.NasHosts
+import io.hkmario.monologue.cloud.NasSignInNeeded
 import io.hkmario.monologue.cloud.httpClient
 import io.hkmario.monologue.cloud.NoToken
 import io.hkmario.monologue.cloud.nasInterceptor
@@ -20,14 +21,14 @@ import java.util.concurrent.TimeUnit
 
 /** NAS requests carry the Jellyfin header, give up connecting quickly, and a failure makes the next request probe again. */
 class NasInterceptorTest {
-    private class Chain(private val req: Request, private val fail: Boolean, private val call: Call = httpClient().build().newCall(req)): Interceptor.Chain {
+    private class Chain(private val req: Request, private val fail: Boolean, private val call: Call = httpClient().build().newCall(req), private val code: Int = 200): Interceptor.Chain {
         var sent: Request? = null
         var connectMs = 20_000
         override fun request() = req
         override fun proceed(request: Request): Response {
             sent = request
             if(fail) throw IOException("connect timed out")
-            return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK").build()
+            return Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("OK").build()
         }
         override fun connection(): Connection? = null
         override fun call(): Call = call
@@ -70,6 +71,18 @@ class NasInterceptorTest {
         assertNull(nasTokenFor(stream.newBuilder().url("http://192.168.0.7:8096/Users/AuthenticateByName").tag(NoToken::class.java, NoToken).build(), "t", bound))
         assertEquals("https://nas.tail1234.ts.net:443", nasOrigin("https://nas.tail1234.ts.net"))
         assertEquals("http://192.168.0.7:8096", nasOrigin("http://192.168.0.7:8096"))
+    }
+
+    @Test fun aStreamRefusedWithA401AsksToSignInAgain() {
+        NasHosts.hosts = setOf("192.168.0.7")
+        var refused = 0
+        val player = nasInterceptor({ "MediaBrowser Token=\"t\"" }, signInNeeded = { refused++ }) { forgotten++ }
+        val stream = Request.Builder().url("http://192.168.0.7:8096/Audio/abc/stream?static=true").build()
+        assertThrows(NasSignInNeeded::class.java) { player.intercept(Chain(stream, fail = false, code = 401)) }
+        assertEquals(1, refused); assertEquals(0, forgotten)
+        // Calls that word a 401 themselves (sign-in, sync) get the response as it is.
+        assertEquals(401, interceptor.intercept(Chain(stream, fail = false, code = 401)).code)
+        assertEquals(200, player.intercept(Chain(stream, fail = false)).code); assertEquals(1, refused)
     }
 
     @Test fun otherHostsAndCancelledCallsLeaveTheAddressAlone() {

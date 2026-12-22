@@ -43,7 +43,7 @@ private const val NAS_HOME_HINT = "http://192.168.0.7:8096"
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=24.dp)) {
         Spacer(Modifier.height(24.dp)); Eyebrow("NAS")
         Text("把你的唱片櫃\n接上 NAS。",Modifier.padding(top=8.dp),style=MaterialTheme.typography.displaySmall.copy(fontWeight=FontWeight.Bold,lineHeight=44.sp),color=Ink)
-        Text("登入你的 Jellyfin 後，Monologue 會讀取 NAS 上的音樂庫，可即時串流（用數據時自動轉 320k），也可下載原檔離線收聽。",Modifier.padding(top=16.dp),style=MaterialTheme.typography.bodyLarge.copy(fontFamily=FontFamily.Serif),color=Muted)
+        Text("登入你的 Jellyfin 後，Monologue 會讀取 NAS 上的音樂庫，可即時串流，也可下載原檔離線收聽。開啟「允許行動網絡串流」後，用數據時會自動轉 320k。",Modifier.padding(top=16.dp),style=MaterialTheme.typography.bodyLarge.copy(fontFamily=FontFamily.Serif),color=Muted)
         HorizontalDivider(Modifier.padding(top=24.dp),color=Ink)
         NasConnectForm(state,settings,onEvent)
         TextButton(onClick=openLibrary,modifier=Modifier.align(Alignment.CenterHorizontally).padding(vertical=8.dp)) { Text("稍後再說，先聽本機音樂",style=MaterialTheme.typography.bodyMedium.copy(textDecoration=TextDecoration.Underline),color=Muted) }
@@ -103,9 +103,9 @@ private val nasSorts=linkedMapOf("name" to "名稱 A–Z","artist" to "歌手","
     // The unavailable songs say why: signed out, or the NAS can't be reached.
     val unavailable=signedOut || !state.reachable
     val reason=if(signedOut) "需重新登入" else "連唔到 NAS"
-    val open=state.open?.takeIf { id -> state.libraries.any { it.id==id } || state.libraries.isEmpty() }
+    val open=state.shownLibrary
     // One library shows all its songs; the flat list shows what 單曲 shows (no hidden duplicates).
-    val inScope=remember(state.tracks,state.visible,open) { if(open==null) state.tracks.filter { it.id in state.visible || it.offlinePath!=null }.toPersistentList() else state.tracks.filter { it.folder=="nas:$open" }.toPersistentList() }
+    val inScope=remember(state.tracks,state.visible,open,state.libraries) { state.songsInScope().toPersistentList() }
     val showLibraries=open==null && state.libraries.isNotEmpty()
     var sort by rememberSaveable { mutableStateOf("name") }
     var menu by remember { mutableStateOf(false) }; var sortMenu by remember { mutableStateOf(false) }

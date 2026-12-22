@@ -1,6 +1,7 @@
 package io.hkmario.monologue
 
 import io.hkmario.monologue.domain.*
+import kotlinx.collections.immutable.persistentListOf
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
@@ -269,6 +270,26 @@ class NasTest {
         val restored = NasServerBinding("home-id") {}
         assertFalse(restored.probed("http://192.168.0.7:8096", "other-id", signedIn = true))
         assertTrue(restored.probed("http://192.168.0.7:8096", "home-id", signedIn = true))
+    }
+
+    @Test fun downloadAllQueuesWhatThePageCounts() {
+        val shown = Track("nas:a", "A", folder = "nas:main", uri = "jellyfin://a", source = Source.Nas)
+        val pairedDuplicate = Track("nas:b", "A", folder = "nas:mp3", uri = "jellyfin://b", source = Source.Nas)
+        val saved = Track("nas:c", "C", folder = "nas:old", uri = "jellyfin://c", source = Source.Nas, offlinePath = "/c.audio")
+        val other = Track("nas:d", "D", folder = "nas:old", uri = "jellyfin://d", source = Source.Nas)
+        val state = NasLibraryUiState(libraries = persistentListOf(NasLibrary("main", "音樂"), NasLibrary("mp3", "音樂（MP3）")), tracks = persistentListOf(shown, pairedDuplicate, saved, other), visible = setOf("nas:a"))
+        // No library open: what 單曲 shows, plus downloads; never hidden duplicates or other libraries' songs.
+        assertEquals(listOf(shown, saved), state.songsInScope())
+        assertEquals(listOf(shown), state.songsInScope().filter { it.offlinePath==null })
+        assertEquals(listOf(pairedDuplicate), state.copy(open = "mp3").songsInScope())
+        // A library that no longer exists shows the flat list.
+        assertEquals(listOf(shown, saved), state.copy(open = "gone").songsInScope())
+    }
+
+    @Test fun aRefusedQuickConnectDoesNotBlameThePassword() {
+        assertEquals("帳戶或密碼不正確", nasSignInRefused(quickConnect = false))
+        assertFalse("密碼" in nasSignInRefused(quickConnect = true))
+        assertTrue("Quick Connect" in nasSignInRefused(quickConnect = true))
     }
 
     @Test fun anExplicitRetryEndsTheFailFastWindow() {

@@ -48,5 +48,11 @@ class NativeReadGuardTest {
         try { g(log).attempt("k") { marked=log.has("k"); throw IllegalStateException("abort") } } catch(_: IllegalStateException) {}
         assertTrue(marked); assertTrue(log.has("k"))
     }
+    @Test fun aFileListedWithoutItsDurationIsNotDroppedByTheMinimum() {
+        // Listed by file name after a native read crash: its duration is unknown (0), so 最短長度 can't judge it.
+        assertTrue(io.hkmario.monologue.data.meetsMinimumDuration(0,30_000))
+        assertTrue(io.hkmario.monologue.data.meetsMinimumDuration(45_000,30_000))
+        assertFalse(io.hkmario.monologue.data.meetsMinimumDuration(10_000,30_000))
+    }
     private fun g(log: AttemptLog)=NativeReadGuard(log)
 }

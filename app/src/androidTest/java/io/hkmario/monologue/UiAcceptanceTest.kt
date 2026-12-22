@@ -237,6 +237,10 @@ class UiAcceptanceTest {
         compose.onNodeWithText("已下載乙").performClick()
         Assert.assertEquals(listOf<UiEvent>(UiEvent.NasRefresh(force=false),UiEvent.Play(saved)),events)
     }
+    @Test fun nasIntroSaysMobileDataFollowsTheSetting() {
+        compose.setContent {MonologueTheme {NasScreen(NasLibraryUiState(),AppSettingsUiState(),DownloadManagerUiState(),{},{},{})}}
+        compose.onNode(hasText("允許行動網絡串流",substring=true)).assertExists()
+    }
     @Test fun nasSignedOutShowsSignInAgainBanner() {
         val nas=NasLibraryUiState(phase=Phase.Ready,connection=Connection.AuthorizationRequired,roles=NasRoles("lib",null))
         compose.setContent {MonologueTheme {NasScreen(nas,AppSettingsUiState(),DownloadManagerUiState(),{},{},{})}}

@@ -76,6 +76,14 @@ fun keepNasLocalState(fresh: Track, saved: Track?): Track {
     return fresh.copy(favorite = saved.favorite, offlinePath = saved.offlinePath, downloadedVersion = saved.downloadedVersion, artwork = ownCover ?: fresh.artwork)
 }
 
+/** The library the NAS page shows: the one opened, while it still exists (or before the list has loaded). */
+val NasLibraryUiState.shownLibrary: String? get() = open?.takeIf { id -> libraries.any { it.id==id } || libraries.isEmpty() }
+/** The songs the NAS page lists: the open library's, or else what 單曲 shows plus downloads (no hidden duplicates). 下載未儲存的 N 首 counts and queues these. */
+fun NasLibraryUiState.songsInScope(): List<Track> = shownLibrary.let { open -> if(open==null) tracks.filter { it.id in visible || it.offlinePath!=null } else tracks.filter { it.folder=="nas:$open" } }
+
+/** What a refused sign-in (401) says: a wrong account or password, or a Quick Connect code that wasn't approved or has expired. */
+fun nasSignInRefused(quickConnect: Boolean): String = if(quickConnect) "Quick Connect 未獲批准或已過期，請再試一次" else "帳戶或密碼不正確"
+
 private fun encoded(value: Any) = java.net.URLEncoder.encode(value.toString(), "UTF-8")
 private fun query(vararg params: Pair<String, Any>) = params.joinToString("&") { (k, v) -> "$k=" + encoded(v) }
 
